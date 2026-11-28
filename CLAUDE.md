@@ -146,6 +146,7 @@ ToS-/CWS-sensitive area as above.
   way to get the session id), so a co-author editing someone else's deck gets neither the refresh nor the view sync.
 - Moxfield's deck-edit resources are keyed by **cardId**, not the internal board-entry id (a DELETE by entry id 404s).
 - Moxfield dark mode is the `.darkmode` class on html/body, not `[data-bs-theme]` (see `dom.isDark`, `styles/solring.css`).
+- Moxfield's 2026-11-28 redesign dropped the deck links row (Advanced · EDHRecs · Tips); `links-menu.js` puts CommanderSalt in the purple deck nav bar (found via `[data-testid="deck-menu-playtest"]`).
 - The card-detail modal was reworked 2026-11-28 (hashed classes): `render-card-modal.panelSlot` finds the left column from `.deckview-image-wrapper` and puts the panel below the buy buttons.
 - The Bulk Edit API request/response + the sync channel (2026-11-14) and the dialog selectors (2026-11-13) are recorded in
   the `LIVE-VERIFY` comment atop `src/moxfield-ui.js`; re-check it when Moxfield changes.
