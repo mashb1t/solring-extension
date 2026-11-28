@@ -716,13 +716,16 @@ html.solring-wide .container { max-width: unset !important; }
   display: inline-flex; align-items: center; gap: 2px; vertical-align: middle;
   height: 38px; padding: 3px; border-radius: 20px; background: rgb(216, 216, 216); margin: 0;
 }
-.solring-cuts-tabs + .ms-4 { display: inline-block; vertical-align: middle; } /* keep the view pill on the same line */
+/* Same look as Moxfield's own list/grid view toggle (2026-11-28 redesign): grey track, white
+   active pill, primary-coloured text; dark: black track, #333 active pill. */
 .solring-cuts-tab {
-  border: 0; background: transparent; padding: 0 0.9rem; height: 100%; border-radius: 20px;
-  font-weight: 600; cursor: pointer; color: #333; opacity: 0.85; font-size: 0.85rem; line-height: 1;
+  border: 0; background: transparent; padding: 0 0.9rem; height: 100%; border-radius: 18px;
+  font-weight: 600; cursor: pointer; color: var(--bs-primary, #731fa1); opacity: 0.85; font-size: 0.85rem; line-height: 1;
 }
 .solring-cuts-tab:hover { opacity: 1; }
-.solring-cuts-tab.active { background: var(--solring-accent, #8b5cf6); color: #fff; opacity: 1; }
+.solring-cuts-tab.active { background: #fff; color: var(--bs-primary, #731fa1); opacity: 1; }
+.darkmode .solring-cuts-tabs { background: #000; }
+.darkmode .solring-cuts-tab.active { background: #333; }
 .solring-cuts-head { margin-bottom: 1rem; }
 .solring-cuts-title { font-size: 1.1rem; font-weight: 700; }
 .solring-cuts-hedge { font-size: 0.85rem; opacity: 0.7; max-width: 60ch; }
