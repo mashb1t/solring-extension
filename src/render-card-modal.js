@@ -18,10 +18,18 @@ import { powerMark, saltMark, deckAvgPower } from './ratings.js';
 import { onPrefChange } from './prefs.js';
 
 const MODAL_SEL = '.modal.show';
-// The sticky image/price/buy container. We append the panel inside it as the last
-// child (below the buy buttons) so it scrolls with the sticky image instead of being
-// covered by it. On mobile a media query widens this container to the full column.
-const IMG_BOX_SEL = '.deckviewmodal-image-container';
+// LIVE-VERIFY 2026-11-28: the reworked modal's left column (image, set line, buy buttons,
+// other printings, links) has hashed class names, so it's found from the stable image wrapper
+// via the Bootstrap utility wrapper around image + set line. The panel goes right below the
+// buy buttons (the column's `.d-grid`), else at the column's end.
+const IMG_SEL = '.deckview-image-wrapper';
+function panelSlot(modal) {
+  const img = modal.querySelector(IMG_SEL);
+  const top = img && img.closest('.d-flex.flex-column');
+  const col = top && top.parentElement;
+  if (!col || !col.closest('.modal-content')) return null;
+  return { col, buy: [...col.children].find((c) => c.matches('.d-grid')) || null };
+}
 
 let getFields = () => null;
 let getOpts = () => ({});
@@ -412,12 +420,12 @@ function apply() {
   raf = null;
   const modal = [...document.querySelectorAll(MODAL_SEL)].pop();
   if (!modal) return;
-  const box = modal.querySelector(IMG_BOX_SEL);
-  if (!box) return;
+  const slot = panelSlot(modal);
+  if (!slot) return;
   const h1 = modal.querySelector('h1');
   const name = h1 ? h1.textContent.trim() : '';
   const key = normName(name);
-  const existing = box.querySelector(':scope > .solring-card-modal');
+  const existing = slot.col.querySelector(':scope > .solring-card-modal');
   const opts = getOpts();
   if (opts.cardPanelModal === false) { if (existing) existing.remove(); return; } // panel disabled
   if (existing && existing.getAttribute('data-card') === key) return; // already current
@@ -426,10 +434,10 @@ function apply() {
   if (existing) existing.remove();
   if (!card) return;
   const stats = { ...deckStats(fields), powerThreshold: opts.powerThreshold, saltThreshold: opts.saltThreshold };
-  // Width is handled in CSS: the panel fills the (inline-block, shrink-to-content) image
-  // column, whose width is driven by the buy/price block above. `contain: inline-size`
-  // keeps our own content from stretching that column. See styles/solring.css.
-  box.appendChild(buildPanel(card, key, stats));
+  // Width is handled in CSS: `contain: inline-size` keeps our content from stretching the
+  // column. See styles/solring.css.
+  const panel = buildPanel(card, key, stats);
+  if (slot.buy) slot.buy.after(panel); else slot.col.appendChild(panel);
 }
 
 function schedule() {
