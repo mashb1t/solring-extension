@@ -714,8 +714,9 @@ html.solring-wide .container { max-width: unset !important; }
    the header row and sitting on one line before that pill. */
 .solring-cuts-tabs {
   display: inline-flex; align-items: center; gap: 2px; vertical-align: middle;
-  height: 38px; padding: 3px; border-radius: 20px; background: rgb(216, 216, 216); margin: 0;
+  height: 38px; padding: 3px; border-radius: 20px; background: rgb(216, 216, 216); margin: 0 0 1.5rem; /* fallback spot above the grid */
 }
+.d-flex > .solring-cuts-tabs { margin: 0; flex-shrink: 0; } /* in the header row next to the select */
 /* Same look as Moxfield's own list/grid view toggle (2026-11-28 redesign): grey track, white
    active pill, primary-coloured text; dark: black track, #333 active pill. */
 .solring-cuts-tab {

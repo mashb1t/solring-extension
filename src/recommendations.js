@@ -71,10 +71,10 @@ export async function installRecommendations({ waitFor }) {
   const tabAdd = mkTab('Recommended', true);
   const tabCut = mkTab('Cuts', false);
   const tabs = el('div', { class: 'solring-cuts-tabs' }, [tabAdd, tabCut]);
-  // Place the tabs top-right, just before Moxfield's view-mode pill (.ms-4 in the
-  // "We found N recommendations" header row). Fall back to above the grid.
-  const pill = document.querySelector('.ms-auto .ms-4');
-  if (pill && pill.parentElement) pill.parentElement.insertBefore(tabs, pill);
+  // Place the tabs top-right in the "We found N recommendations" row, before the card-type select
+  // and Moxfield's list/grid toggle (LIVE-VERIFY 2026-11-28 redesign). Fall back to above the grid.
+  const typeSelect = document.querySelector('[data-testid="deck-recommendations-filter-type-select"]');
+  if (typeSelect && typeSelect.parentElement) typeSelect.parentElement.insertBefore(tabs, typeSelect);
   else grid.parentElement.insertBefore(tabs, grid);
   grid.parentElement.insertBefore(cutsView, grid.nextSibling);
   registerDisposable(teardownRecommendations);
