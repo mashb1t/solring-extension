@@ -142,6 +142,13 @@
 }
 .solring-panel-section[hidden] { display: none; }
 .solring-container[hidden] { display: none; }
+/* Moxfield's 2026-11 deck page spaces its sections with a flex gap (gap-5): drop our own
+   mt-3/mb-5 there, or the gap below the panel doubles. Older layouts keep the margins. */
+.d-flex[class*="gap-"] > .solring-container { margin-top: 0 !important; margin-bottom: 0 !important; }
+.solring-container > .solring-panel { margin-bottom: 0; } /* the container / page gap spaces it */
+/* No section open below the grade tiles: drop their bottom margin so the body's padding is the
+   same above and below the tiles (else 2× at the bottom). */
+.solring-panel-body:not(:has(> :is(.solring-panel-section, .solring-combos):not([hidden]))) > .solring-grade-tiles { margin-bottom: 0; }
 .solring-pl-h { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--solring-text-2); margin-bottom: 0.4rem; }
 /* One-line description under a group header (e.g. Synergy → Anchors / Hubs). */
 .solring-pl-desc { font-size: 0.7rem; color: var(--solring-text-2); margin: 0.4rem 0; line-height: 1.3; }
