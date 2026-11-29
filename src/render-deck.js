@@ -29,21 +29,6 @@ let dvRef = null;
 let installedOnce = false;
 let syncTimer = null; // ticks the "synced ...ago" label live. Manual refresh only, no auto-revalidate
 
-// Override the injected-UI CSS vars from the options (single value, both themes).
-// null = not customized, so removeProperty falls back to the auto-themed default.
-function applyOptionColors(o) {
-  const root = document.documentElement.style;
-  const set = (name, val) => (val ? root.setProperty(name, val) : root.removeProperty(name));
-  set('--solring-mark-power', o.powerColor);
-  set('--solring-mark-salt', o.saltColor);
-  set('--solring-mark-synergy', o.synergyColor);
-  const rc = o.ratingColors || {};
-  set('--solring-rating-a', rc.a);
-  set('--solring-rating-b', rc.b);
-  set('--solring-rating-c', rc.c);
-  set('--solring-rating-d', rc.d);
-}
-
 // Moxfield's deck "last updated" as epoch ms. The word "updated" usually lives on a
 // PARENT node, not the <time>/[title] element itself, so we read each candidate's
 // absolute date but require an ancestor's text to mention "updated" (and not
@@ -127,7 +112,12 @@ function installOnce() {
   installCardSidebar(() => currentFields, () => currentOptions); // mirrored on the deck-page sidebar
   const offPref = onPrefChange(async (which) => {
     if (which === 'card') { reannotate(); return; }
-    if (which === 'options') { currentOptions = await getOptions(); applyOptionColors(currentOptions); reannotate(); }
+    if (which === 'options') {
+      currentOptions = await getOptions();
+      const show = currentOptions.statsEnabled !== false;
+      document.querySelectorAll('.solring-container').forEach((w) => { w.hidden = !show; });
+      reannotate();
+    } // colours: option-colors.js
   });
   // Router drains this on nav: drop the prefs listener and reset the once-guard so the
   // next deck re-runs installOnce (which re-installs the card panels it also disposed).
@@ -357,7 +347,6 @@ export async function mount({ waitFor }) {
   const md5 = deckMd5(canonicalUrl);
 
   currentOptions = await getOptions();
-  applyOptionColors(currentOptions);
   // Deck panel initial state: 'open'/'collapsed' force it, 'auto' opens when analyzed.
   const panelOpenFor = (analyzed) => (currentOptions.deckPanelDefault === 'open' ? true
     : currentOptions.deckPanelDefault === 'collapsed' ? false : analyzed);
@@ -439,13 +428,16 @@ export async function mount({ waitFor }) {
   const setRefreshSpinning = (on) => { refreshIcon.classList.toggle('solring-spin', on); refreshBtn.disabled = on; };
   // Bar is a role=button div (so the refresh <button> can nest without invalid HTML).
   const titleBar = el('div', { class: 'solring-panel-bar', attrs: { role: 'button', tabindex: '0', 'aria-expanded': 'false' } }, [
-    el('span', { class: 'solring-wordmark', text: 'Solring' }),
+    el('span', { class: 'solring-wordmark', text: 'Solring Stats' }),
     el('span', { class: 'solring-bar-right' }, [synced, rzBtn, refreshBtn, chevron]),
   ]);
 
   const panel = el('div', { class: `solring-panel${isDark() ? ' solring-dark' : ''}` }, [titleBar, body]);
   // Wrap in a Bootstrap .container so the panel aligns with the deck body width.
   const wrap = el('div', { class: 'container mt-3 mb-5 solring-container', attrs: { 'data-solring-root': '' } }, [panel]);
+  // "Solring Stats panel" off hides only the panel: the analysis still loads for the per-card
+  // columns and Card Info panels it feeds.
+  wrap.hidden = currentOptions.statsEnabled === false;
 
   function setOpen(open) {
     panel.classList.toggle('solring-open', open);

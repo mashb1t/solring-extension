@@ -1,4 +1,4 @@
-// Inject Saltiness, Tags, and Stats checkboxes into Moxfield's Customize View
+// Inject Power / Saltiness / Synergy / Tags / EDHREC % checkboxes into Moxfield's View options
 // "Include Extra Data" group. The modal mounts on demand, so we watch for it.
 // Injection is idempotent. Toggles apply immediately (our global prefs are
 // independent of Moxfield's own Save/Cancel).
@@ -14,16 +14,17 @@ const TOGGLES = [
   ['edhrec', 'EDHREC %'],
 ];
 
-// Replicates Moxfield's Include-Extra-Data checkbox markup.
+// Replicates Moxfield's Include-Extra-Data checkbox markup (LIVE-VERIFY 2026-11-28, View options
+// redesign): div.form-check > input.form-check-input + label.form-check-label[for].
 function checkbox(id, label, checked, onChange) {
   const input = el('input', {
-    class: 'form-check-input me-2',
+    class: 'form-check-input',
     attrs: { type: 'checkbox', id: `solring-${id}` },
   });
   input.checked = checked;
   input.addEventListener('change', () => onChange(input.checked));
-  return el('label', { class: 'radio-wrapper me-2 mb-2 solring-cv', attrs: { for: `solring-${id}` } }, [
-    el('div', { class: 'form-check' }, [input, el('div', { class: 'form-check-label', text: label })]),
+  return el('div', { class: 'form-check solring-cv' }, [
+    input, el('label', { class: 'form-check-label', text: label, attrs: { for: `solring-${id}` } }),
   ]);
 }
 
@@ -41,11 +42,11 @@ export async function injectInto(group) {
 
 function findExtraGroup(root) {
   const mana = root.querySelector('#include-mana');
-  const lbl = mana && mana.closest('label');
-  return lbl ? lbl.parentElement : null; // the "Include Extra Data" div.mb-3
+  const row = mana && mana.closest('.form-check');
+  return row ? row.parentElement : null; // the "Include Extra Data" column
 }
 
-/** Start watching for the Customize View modal and inject the toggles when it opens. */
+/** Start watching for the View options modal and inject the toggles when it opens. */
 export function installCustomizeViewToggles() {
   const tryInject = () => {
     const group = findExtraGroup(document);

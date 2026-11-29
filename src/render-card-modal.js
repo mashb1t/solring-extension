@@ -18,10 +18,18 @@ import { powerMark, saltMark, deckAvgPower } from './ratings.js';
 import { onPrefChange } from './prefs.js';
 
 const MODAL_SEL = '.modal.show';
-// The sticky image/price/buy container. We append the panel inside it as the last
-// child (below the buy buttons) so it scrolls with the sticky image instead of being
-// covered by it. On mobile a media query widens this container to the full column.
-const IMG_BOX_SEL = '.deckviewmodal-image-container';
+// LIVE-VERIFY 2026-11-28: the reworked modal's left column (image, set line, buy buttons,
+// other printings, links) has hashed class names, so it's found from the stable image wrapper
+// via the Bootstrap utility wrapper around image + set line. The panel goes right below the
+// buy buttons (the column's `.d-grid`), else at the column's end.
+const IMG_SEL = '.deckview-image-wrapper';
+function panelSlot(modal) {
+  const img = modal.querySelector(IMG_SEL);
+  const top = img && img.closest('.d-flex.flex-column');
+  const col = top && top.parentElement;
+  if (!col || !col.closest('.modal-content')) return null;
+  return { col, buy: [...col.children].find((c) => c.matches('.d-grid')) || null };
+}
 
 let getFields = () => null;
 let getOpts = () => ({});
@@ -127,44 +135,65 @@ function primeMoxPrints() {
 
 let hoverPop = null;
 let hoverInstalled = false;
+// Hover/click targets: Solring's card-ref chips, plus any element marked data-solring-card
+// (the Guided Deck Builder's tile art/name), which carries the card name in that attribute.
+const HOVER_SEL = '.solring-syn-chip[data-img], [data-solring-card][data-img]';
+const CHIP_SEL = '.solring-syn-chip[data-href], .solring-syn-chip[data-resolve], [data-solring-card][data-href], [data-solring-card][data-resolve]';
+const hidePop = () => { if (hoverPop) hoverPop.classList.remove('solring-cardpop-show'); };
+
+// Show the shared .solring-cardpop for a hover target (its data-img / data-solring-card). Placement:
+// above the anchor (below when there's no room) by default; data-pop="left" puts it to the LEFT of
+// the anchor's dialog (`.modal-dialog`, else the anchor), vertically centred on the anchor, flipped
+// to the right when there's no room on the left. Always clamped into the viewport.
+function showPop(chip) {
+  if (!hoverPop) {
+    hoverPop = el('div', { class: 'solring-cardpop', attrs: { 'aria-hidden': 'true' } }, [el('img', { attrs: { alt: '' } })]);
+    document.body.appendChild(hoverPop);
+  }
+  const img = hoverPop.querySelector('img');
+  // Prefer the deck's selected printing (correct DFC face URL) when we have it; else the
+  // synthesized deck-print URL, with the CommanderSalt default print as the 404 fallback.
+  const mox = moxPrints && moxPrints[frontKey(chip.dataset.solringCard || chip.textContent || '')];
+  const primary = mox || chip.dataset.img;
+  const fallback = chip.dataset.imgCs; // CommanderSalt print, used if the deck print 404s (e.g. DFCs)
+  if (img.getAttribute('src') !== primary) {
+    // The synthesized deck-print URL (card-<id>-normal.webp) doesn't exist for
+    // double-faced cards (Moxfield serves card-face-<faceId>-... instead). On error,
+    // promote the CommanderSalt fallback so we don't retry the dead URL on every hover.
+    img.onerror = fallback ? () => { img.onerror = null; chip.dataset.img = fallback; img.setAttribute('src', fallback); } : null;
+    img.setAttribute('src', primary);
+  }
+  hoverPop.classList.add('solring-cardpop-show');
+  const r = chip.getBoundingClientRect();
+  const pw = hoverPop.offsetWidth || 251;
+  const ph = hoverPop.offsetHeight || 351;
+  const clampX = (x) => Math.max(4, Math.min(x, window.innerWidth - pw - 4));
+  if (chip.dataset.pop === 'left') {
+    const box = (chip.closest('.modal-dialog') || chip).getBoundingClientRect();
+    const left = box.left - pw - 12 >= 4 ? box.left - pw - 12 : box.right + 12;
+    hoverPop.style.left = `${clampX(left)}px`;
+    hoverPop.style.top = `${Math.max(4, Math.min(r.top + r.height / 2 - ph / 2, window.innerHeight - ph - 4))}px`;
+    return;
+  }
+  const top = r.top - ph - 8 >= 4 ? r.top - ph - 8 : Math.min(r.bottom + 8, window.innerHeight - ph - 4);
+  hoverPop.style.left = `${clampX(r.left)}px`;
+  hoverPop.style.top = `${Math.max(4, top)}px`;
+}
+
 function installCardHover() {
   if (hoverInstalled) return;
   hoverInstalled = true;
-  const hide = () => { if (hoverPop) hoverPop.classList.remove('solring-cardpop-show'); };
+  const hide = hidePop;
   // All delegated listeners use CAPTURE: inside Moxfield's card modal an ancestor
   // calls stopPropagation() on mouseover/click, so a bubble-phase document listener
   // never fires there (it does on the deck sidebar). Capture runs before any
   // descendant can stop it. Verified live: bubble=0, capture=1 in the modal.
   document.addEventListener('mouseover', (e) => {
-    const chip = e.target.closest && e.target.closest('.solring-syn-chip[data-img]');
-    if (!chip) return;
-    if (!hoverPop) {
-      hoverPop = el('div', { class: 'solring-cardpop', attrs: { 'aria-hidden': 'true' } }, [el('img', { attrs: { alt: '' } })]);
-      document.body.appendChild(hoverPop);
-    }
-    const img = hoverPop.querySelector('img');
-    // Prefer the deck's selected printing (correct DFC face URL) when we have it; else the
-    // synthesized deck-print URL, with the CommanderSalt default print as the 404 fallback.
-    const mox = moxPrints && moxPrints[frontKey(chip.textContent || '')];
-    const primary = mox || chip.dataset.img;
-    const fallback = chip.dataset.imgCs; // CommanderSalt print, used if the deck print 404s (e.g. DFCs)
-    if (img.getAttribute('src') !== primary) {
-      // The synthesized deck-print URL (card-<id>-normal.webp) doesn't exist for
-      // double-faced cards (Moxfield serves card-face-<faceId>-... instead). On error,
-      // promote the CommanderSalt fallback so we don't retry the dead URL on every hover.
-      img.onerror = fallback ? () => { img.onerror = null; chip.dataset.img = fallback; img.setAttribute('src', fallback); } : null;
-      img.setAttribute('src', primary);
-    }
-    hoverPop.classList.add('solring-cardpop-show');
-    const r = chip.getBoundingClientRect();
-    const pw = hoverPop.offsetWidth || 251;
-    const ph = hoverPop.offsetHeight || 351;
-    const top = r.top - ph - 8 >= 4 ? r.top - ph - 8 : Math.min(r.bottom + 8, window.innerHeight - ph - 4);
-    hoverPop.style.left = `${Math.max(4, Math.min(r.left, window.innerWidth - pw - 4))}px`;
-    hoverPop.style.top = `${Math.max(4, top)}px`;
+    const chip = e.target.closest && e.target.closest(HOVER_SEL);
+    if (chip) showPop(chip);
   }, true);
   document.addEventListener('mouseout', (e) => {
-    if (e.target.closest && e.target.closest('.solring-syn-chip[data-img]')) hide();
+    if (e.target.closest && e.target.closest(HOVER_SEL)) hide();
   }, true);
   document.addEventListener('scroll', hide, true);
   // Click (or Enter/Space) opens Moxfield's card view for the chip's card. We click
@@ -183,7 +212,6 @@ function installCardHover() {
     const live = document.querySelector(`a.table-deck-row-link[href="${href}"]`) || document.querySelector(`a[href="${href}"]`);
     if (live) live.click(); else location.assign(href);
   };
-  const CHIP_SEL = '.solring-syn-chip[data-href], .solring-syn-chip[data-resolve]';
   document.addEventListener('click', (e) => {
     const chip = e.target.closest && e.target.closest(CHIP_SEL);
     if (!chip) return;
@@ -242,6 +270,32 @@ function deckPrintMap() {
     if (name && !(name in map)) map[name] = { img: `https://assets.moxfield.net/cards/card-${m[1]}-normal.webp`, href };
   }
   return map;
+}
+
+// Hover-only preview attrs (no click-to-open: the element keeps its own click, e.g. the picker's
+// commander rows select on click) positioned LEFT of the element's dialog. Focus → cardPopFocus.
+export function cardPopAttrs(name, image) {
+  installCardHover();
+  return image ? { 'data-solring-card': name, 'data-img': image, 'data-pop': 'left' } : {};
+}
+/** Keyboard focus on a cardPopAttrs element: show / hide the same preview. */
+export const cardPopFocus = (node, on) => { if (on && node && node.dataset && node.dataset.img) showPop(node); else hidePop(); };
+
+// Attributes that give any element (a builder tile's art or name) the card-ref hover preview
+// and click-to-open behavior, without the chip styling: the deck's print + row link when the
+// card is on the page, else the supplied image and open-by-name. `focus: false` skips the
+// link role/tabindex (for decorative duplicates of an already-focusable ref).
+export function cardHoverAttrs(name, image, { focus = true } = {}) {
+  installCardHover();
+  primeMoxPrints();
+  const hit = deckPrintMap()[normName(name)];
+  const attrs = { 'data-solring-card': name };
+  const primary = (hit && hit.img) || image;
+  if (primary) attrs['data-img'] = primary;
+  if (hit && hit.img && image && image !== hit.img) attrs['data-img-cs'] = image;
+  if (hit && hit.href) attrs['data-href'] = hit.href; else attrs['data-resolve'] = name;
+  if (focus) { attrs.role = 'link'; attrs.tabindex = '0'; }
+  return attrs;
 }
 
 // Build hoverable card-reference spans from [{name, image?}] (or plain name strings).
@@ -366,12 +420,12 @@ function apply() {
   raf = null;
   const modal = [...document.querySelectorAll(MODAL_SEL)].pop();
   if (!modal) return;
-  const box = modal.querySelector(IMG_BOX_SEL);
-  if (!box) return;
+  const slot = panelSlot(modal);
+  if (!slot) return;
   const h1 = modal.querySelector('h1');
   const name = h1 ? h1.textContent.trim() : '';
   const key = normName(name);
-  const existing = box.querySelector(':scope > .solring-card-modal');
+  const existing = slot.col.querySelector(':scope > .solring-card-modal');
   const opts = getOpts();
   if (opts.cardPanelModal === false) { if (existing) existing.remove(); return; } // panel disabled
   if (existing && existing.getAttribute('data-card') === key) return; // already current
@@ -380,10 +434,10 @@ function apply() {
   if (existing) existing.remove();
   if (!card) return;
   const stats = { ...deckStats(fields), powerThreshold: opts.powerThreshold, saltThreshold: opts.saltThreshold };
-  // Width is handled in CSS: the panel fills the (inline-block, shrink-to-content) image
-  // column, whose width is driven by the buy/price block above. `contain: inline-size`
-  // keeps our own content from stretching that column. See styles/solring.css.
-  box.appendChild(buildPanel(card, key, stats));
+  // Width is handled in CSS: `contain: inline-size` keeps our content from stretching the
+  // column. See styles/solring.css.
+  const panel = buildPanel(card, key, stats);
+  if (slot.buy) slot.buy.after(panel); else slot.col.appendChild(panel);
 }
 
 function schedule() {
@@ -402,7 +456,9 @@ export function installCardModal(fieldsGetter, optsGetter) {
   if (observer) return;
   observer = new MutationObserver(schedule);
   observer.observe(document.body, { childList: true, subtree: true });
-  const offPref = onPrefChange((which) => { if (which === 'options') schedule(); }); // re-apply on toggle/threshold change
+  // Re-apply on toggle/threshold change. The owner's options getter refreshes after its own async
+  // storage read, so re-run once more after it has landed (an immediate pass alone can read stale opts).
+  const offPref = onPrefChange((which) => { if (which === 'options') { schedule(); setTimeout(schedule, 120); } });
   // Router drains this on nav: disconnect the body observer, drop the prefs listener,
   // and null the once-guard so a later deck re-installs cleanly.
   registerDisposable(() => { if (observer) observer.disconnect(); offPref(); observer = null; });

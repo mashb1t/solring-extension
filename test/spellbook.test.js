@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { nearMissCombos } from '../src/sources/spellbook.js';
+import { nearMissCombos, spellbookComboUrl, keyCombos } from '../src/sources/spellbook.js';
 
 const combo = (id, useNames, produces, popularity, opts = {}) => ({
   id,
@@ -72,4 +72,36 @@ test('nearMissCombos: empty/absent results → []', () => {
   assert.deepEqual(nearMissCombos(null, ['x']), []);
   assert.deepEqual(nearMissCombos({}, ['x']), []);
   assert.deepEqual(nearMissCombos({ almostIncluded: [] }, ['x']), []);
+});
+
+test('keyCombos: 1-2 missing, bracket-filtered, popularity desc, capped', () => {
+  const results = { almostIncluded: [
+    combo('one', ['A', 'B'], [], 10, { bracketTag: 'C' }),
+    combo('two', ['A', 'X', 'Y'], [], 50, { bracketTag: 'S' }),
+    combo('three', ['X', 'Y', 'Z'], [], 99, { bracketTag: 'C' }),
+    combo('ruthless', ['A', 'Q'], [], 90, { bracketTag: 'R' }),
+    combo('p4', ['A', 'P'], [], 5, { bracketTag: 'C' }),
+    combo('p5', ['A', 'P2'], [], 4, { bracketTag: 'C' }),
+  ] };
+  const out = keyCombos(results, ['A', 'Island'], 3, 3);
+  assert.deepEqual(out.map((c) => c.id), ['two', 'one', 'p4']);
+  assert.deepEqual(out[1].pieces, [{ name: 'A', image: 'img:A', missing: false }, { name: 'B', image: 'img:B', missing: true }]);
+  assert.deepEqual(out[1].produces, []);
+  assert.deepEqual(out[0].add, ['X', 'Y']);
+  assert.equal(out[0].bracketTag, 'S');
+  assert.equal(out[0].popularity, 50);
+  assert.ok(!keyCombos(results, ['A'], 3).some((c) => c.id === 'ruthless'));
+  assert.ok(keyCombos(results, ['A'], 4, 10).some((c) => c.id === 'ruthless'));
+  assert.deepEqual(keyCombos(null, [], 3), []);
+});
+
+test('keyCombos: keeps produces names', () => {
+  const results = { almostIncluded: [combo('u', ['A', 'B'], ['Infinite untaps', 'Infinite mana'], 1, { bracketTag: 'C' })] };
+  assert.deepEqual(keyCombos(results, ['A'], 3)[0].produces, ['Infinite untaps', 'Infinite mana']);
+});
+
+test('spellbookComboUrl: the public combo page, null without an id', () => {
+  assert.equal(spellbookComboUrl('123-456'), 'https://commanderspellbook.com/combo/123-456/');
+  assert.equal(spellbookComboUrl(''), null);
+  assert.equal(spellbookComboUrl(null), null);
 });

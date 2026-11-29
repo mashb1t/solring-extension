@@ -6,3 +6,4 @@ dist/
 .playwright-mcp/
 .idea
 docs/
+.superpowers/

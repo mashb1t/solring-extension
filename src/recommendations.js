@@ -12,10 +12,13 @@
 
 import { el, registerDisposable } from './dom.js';
 import { getOptions, getCardPrefs, getCardSortView, onPrefChange } from './prefs.js';
-import { fetchRecs, cutRecs } from './sources/edhrec-recs.js';
+import { cutRecs, positiveCuts } from './sources/edhrec-recs.js';
 import { readDeck, frontKey, hasToken, setCardQuantity, removeCard } from './moxfield-edit.js';
 import { deckMd5, canonicalDeckUrl } from './md5.js';
-import { getDeck, getEnrichment } from './messaging.js';
+import { getDeck, getEnrichment, getRecs, getBuildData } from './messaging.js';
+import { comboBreakers, dropCombosWith } from './combo-breakers.js';
+import { cutsViewAction, cutsCount } from './cuts-view.js';
+import { breakerBadge, closeBreakerPop, confirmRemove, cancelBreakerConfirm } from './combo-breaker-ui.js';
 import { annotate } from './render-cards.js';
 import { installCustomizeViewToggles } from './customize-view.js';
 import { installCardSidebar } from './render-card-sidebar.js';
@@ -27,10 +30,14 @@ const recoMatch = () => /^\/decks\/([A-Za-z0-9_-]+)\/recommendations\/?$/.exec(l
 const isRecoRoute = () => !!recoMatch();
 
 let installed = false;
+let restoreFoundLine = null; // puts Moxfield's own "We found N recommendations" line back
 
 export function teardownRecommendations() {
   installed = false;
-  document.querySelectorAll('.solring-cuts-tabs, .solring-cuts-view, .solring-autosave, .solring-score-badge').forEach((n) => n.remove());
+  closeBreakerPop();
+  cancelBreakerConfirm(); // an open combo-breaker confirm resolves as Cancel
+  if (restoreFoundLine) { try { restoreFoundLine(); } catch { /* never throw into the page */ } restoreFoundLine = null; }
+  document.querySelectorAll('.solring-cuts-tabs, .solring-cuts-view, .solring-autosave, .solring-score-badge, .solring-breaker-pop, .solring-breaker-confirm').forEach((n) => n.remove());
   document.querySelectorAll('[data-solring-recohidden]').forEach((n) => { n.style.display = ''; n.removeAttribute('data-solring-recohidden'); });
 }
 
@@ -41,6 +48,16 @@ export async function installRecommendations({ waitFor }) {
   const m = recoMatch();
   const publicId = m && m[1];
   if (!publicId) return;
+
+  if (opts.cutsEnabled === false) {
+    // Cuts tab off: no tab, no "−" edit buttons. The Deck Preview still mirrors the deck view's
+    // per-card columns (that is CommanderSalt data, not the cuts feature).
+    installed = true;
+    registerDisposable(teardownRecommendations);
+    annotatePreview(publicId);
+    installCustomizeViewToggles();
+    return;
+  }
 
   const firstCard = await waitFor('.decklist-card');
   if (!firstCard || !isRecoRoute()) return;
@@ -54,55 +71,105 @@ export async function installRecommendations({ waitFor }) {
   const tabAdd = mkTab('Recommended', true);
   const tabCut = mkTab('Cuts', false);
   const tabs = el('div', { class: 'solring-cuts-tabs' }, [tabAdd, tabCut]);
-  // Place the tabs top-right, just before Moxfield's view-mode pill (.ms-4 in the
-  // "We found N recommendations" header row). Fall back to above the grid.
-  const pill = document.querySelector('.ms-auto .ms-4');
-  if (pill && pill.parentElement) pill.parentElement.insertBefore(tabs, pill);
+  // Place the tabs top-right in the "We found N recommendations" row, before the card-type select
+  // and Moxfield's list/grid toggle (LIVE-VERIFY 2026-11-28 redesign). Fall back to above the grid.
+  const typeSelect = document.querySelector('[data-testid="deck-recommendations-filter-type-select"]');
+  if (typeSelect && typeSelect.parentElement) typeSelect.parentElement.insertBefore(tabs, typeSelect);
   else grid.parentElement.insertBefore(tabs, grid);
   grid.parentElement.insertBefore(cutsView, grid.nextSibling);
   registerDisposable(teardownRecommendations);
-
-  // Load EDHREC recs once (used by both tabs): deck read → recs POST.
-  const deck = await readDeck(publicId).catch(() => null);
-  const json = deck ? await fetchRecs(deck.commanders, Object.values(deck.boards.mainboard).map((e) => e.name)) : null;
-  const inScore = new Map();
-  for (const r of (json && json.inRecs) || []) if (r && r.name && typeof r.score === 'number') inScore.set(frontKey(r.name), r.score);
-  const cuts = deck
-    ? cutRecs(json, Infinity).map((r) => { const e = deck.boards.mainboard[frontKey(r.name)]; return e ? { ...e, score: r.score } : null; }).filter(Boolean)
-    : [];
-
-  if (inScore.size) annotateAdds(grid, inScore); // stamp the native "add" cards with their score
 
   // Moxfield's "We found N recommendations from edhrec.com." header line — reword it for the Cuts
   // tab (same <p>, count in <strong>, edhrec.com kept as the original link), restore for Recommended.
   const foundLine = [...document.querySelectorAll('.text-muted')].find((e) => /We found .*recommendations from edhrec/i.test(e.textContent || ''));
   const foundOrig = foundLine ? foundLine.innerHTML : null;
   const foundLink = foundLine ? foundLine.querySelector('a') : null;
+  // Teardown (nav, or Cuts turned off live while the Cuts tab shows) must not leave our wording behind.
+  if (foundLine && foundOrig != null) restoreFoundLine = () => { if (foundLine.isConnected) foundLine.innerHTML = foundOrig; };
 
+  // The tabs work at once; the cuts load below. `cuts` stays null until then: an early Cuts click
+  // shows "Loading cuts…" and the grid renders when the data lands (cuts-view.cutsViewAction).
+  // `allCuts` = every EDHREC cut still in the deck; `cuts` = the shown ones (options.cutsPositiveOnly
+  // drops score ≤ 0). Removed cards are flagged (`removed`) so a live option toggle re-derives `cuts`
+  // without bringing them back.
+  let allCuts = null;
+  let cuts = null;
+  let positiveOnly = opts.cutsPositiveOnly !== false;
+  const deriveCuts = () => { cuts = allCuts && positiveCuts(allCuts.filter((c) => !c.removed), positiveOnly); };
   let cutsRendered = false;
+  let showingCuts = false;
+  const ctx = { publicId, editId: null, breakers: new Map(), view: cutsView, onRemoved: null };
+  const reword = () => {
+    if (!foundLine) return;
+    if (showingCuts && cuts) {
+      foundLine.replaceChildren(
+        document.createTextNode('We found '),
+        el('strong', { text: String(cutsCount(cuts)) }),
+        document.createTextNode(' recommended cuts from '),
+        foundLink ? foundLink.cloneNode(true) : document.createTextNode('edhrec.com'),
+        document.createTextNode(' (least-played in this commander’s decks first).'),
+      );
+    } else if (foundOrig != null) {
+      foundLine.innerHTML = foundOrig;
+    }
+  };
+  const syncCuts = () => {
+    const action = cutsViewAction({ active: showingCuts, cuts, rendered: cutsRendered });
+    if (action === 'loading' && !cutsView.querySelector('.solring-cuts-loading')) {
+      cutsView.replaceChildren(el('div', { class: 'solring-cuts-status solring-cuts-loading', text: 'Loading cuts…' }));
+    } else if (action === 'render') {
+      cutsRendered = true;
+      renderCuts(cutsView, template, grid.className, cuts, ctx, positiveOnly && allCuts.some((c) => !c.removed));
+    }
+  };
   const show = (showCuts) => {
+    showingCuts = showCuts;
     tabAdd.classList.toggle('active', !showCuts);
     tabCut.classList.toggle('active', showCuts);
     grid.style.display = showCuts ? 'none' : '';
     if (showCuts) grid.setAttribute('data-solring-recohidden', '1'); else grid.removeAttribute('data-solring-recohidden');
     if (showCuts) cutsView.removeAttribute('hidden'); else cutsView.setAttribute('hidden', '');
-    if (foundLine) {
-      if (showCuts) {
-        foundLine.replaceChildren(
-          document.createTextNode('We found '),
-          el('strong', { text: String(cuts.length) }),
-          document.createTextNode(' recommended cuts from '),
-          foundLink ? foundLink.cloneNode(true) : document.createTextNode('edhrec.com'),
-          document.createTextNode(' (least-played in this commander’s decks first).'),
-        );
-      } else if (foundOrig != null) {
-        foundLine.innerHTML = foundOrig;
-      }
-    }
-    if (showCuts && !cutsRendered) { cutsRendered = true; renderCuts(cutsView, template, grid.className, cuts, { publicId, editId: deck && deck.editId }); }
+    reword();
+    syncCuts();
   };
   tabAdd.addEventListener('click', () => show(false));
   tabCut.addEventListener('click', () => show(true));
+
+  // Load EDHREC recs once (used by both tabs): deck read → recs POST.
+  const deck = await readDeck(publicId).catch(() => null);
+  if (!installed || !isRecoRoute()) return; // torn down (nav) while reading
+  ctx.editId = deck && deck.editId;
+  // Combo breakers: cut cards that are pieces of a combo the deck already has. Loads alongside
+  // the recs (never blocks the tabs); cells rendered before it lands get their badge when it does.
+  if (deck && !(opts.sources && opts.sources.spellbook === false)) ctx.breakersReady = loadBreakers(deck, ctx);
+  const json = deck ? await getRecs(deck.commanders, Object.values(deck.boards.mainboard).map((e) => e.name)).catch(() => null) : null;
+  if (!installed || !isRecoRoute()) return;
+  const inScore = new Map();
+  for (const r of (json && json.inRecs) || []) if (r && r.name && typeof r.score === 'number') inScore.set(frontKey(r.name), r.score);
+  allCuts = deck
+    ? cutRecs(json, Infinity).map((r) => { const e = deck.boards.mainboard[frontKey(r.name)]; return e ? { ...e, score: r.score } : null; }).filter(Boolean)
+    : [];
+  deriveCuts();
+  ctx.onRemoved = () => { if (showingCuts) reword(); }; // "We found N" drops the removed card
+  // Live "Only suggest cards with a cut score above 0": re-derive, re-word, re-render (now if the
+  // Cuts tab shows, else on its next open).
+  const offCutsPref = onPrefChange(async (which) => {
+    if (which !== 'options' || !installed) return;
+    const o = await getOptions().catch(() => null);
+    if (!o || (o.cutsPositiveOnly !== false) === positiveOnly) return;
+    positiveOnly = o.cutsPositiveOnly !== false;
+    deriveCuts();
+    cutsRendered = false;
+    closeBreakerPop();
+    cancelBreakerConfirm(); // an open confirm's cell is about to be re-rendered away
+    reword();
+    syncCuts();
+  });
+  registerDisposable(offCutsPref);
+
+  if (inScore.size) annotateAdds(grid, inScore); // stamp the native "add" cards with their score
+  if (showingCuts) reword(); // a Cuts tab opened while loading gets its count line… (never touch Moxfield's line otherwise)
+  syncCuts(); // …and its grid (or the empty-state message) now
 
   annotatePreview(publicId); // mirror the deck view's per-card Solring columns onto the Deck Preview
   installCustomizeViewToggles(); // add the Solring "Include Extra Data" toggles to the preview's Customize View
@@ -115,21 +182,25 @@ export async function installRecommendations({ waitFor }) {
 // deck was never analyzed.
 async function annotatePreview(publicId) {
   const md5 = deckMd5(canonicalDeckUrl(publicId));
-  const res = await getDeck(md5).catch(() => null);
+  // Live options: the card panels read them through a getter and re-apply on change.
+  let opts = await getOptions().catch(() => ({}));
+  // Same read policy as the deck view: auto-analysis off = cache only, never a CommanderSalt GET
+  // for an uncached deck; the cache lifetime marks older analyses stale.
+  const maxAgeMs = opts.cacheLifetimeDays > 0 ? opts.cacheLifetimeDays * 86400000 : 0;
+  const res = await getDeck(md5, { allowFetch: opts.autoFetch !== false, maxAgeMs }).catch(() => null);
   const fields = res && res.fields;
   if (!fields || !fields.cards) return;
   try { const e = await getEnrichment('edhrec', md5); if (e && e.inclusion) fields.edhrecInclusion = e.inclusion; } catch { /* EDHREC% column stays blank */ }
 
   // Card-detail panel (power / saltiness / tags / synergy) below the Deck Preview's card image —
   // the preview uses the same aside.deckview-image-container the deck-view sidebar anchors on.
-  const opts0 = await getOptions().catch(() => ({}));
-  installCardSidebar(() => fields, () => opts0); // panel below the preview image
-  installCardModal(() => fields, () => opts0);   // Solring Info panel inside the card-detail modal
+  installCardSidebar(() => fields, () => opts); // panel below the preview image
+  installCardModal(() => fields, () => opts);   // Solring Info panel inside the card-detail modal
 
   let obs = null, timer = null;
   const apply = async () => {
     if (!document.querySelector('.deck-preview.expanded')) return; // only when the preview list is shown
-    const [prefs, cardSort, opts] = await Promise.all([getCardPrefs(), getCardSortView(), getOptions()]);
+    const [prefs, cardSort] = await Promise.all([getCardPrefs(), getCardSortView()]);
     if (obs) obs.disconnect(); // annotate() clears+re-adds nodes — don't let that retrigger us
     try { annotate(fields, prefs, opts, cardSort); } finally { if (obs) obs.observe(document.body, { childList: true, subtree: true }); }
   };
@@ -138,7 +209,11 @@ async function annotatePreview(publicId) {
   obs.observe(document.body, { childList: true, subtree: true });
   // Column-label clicks cycle the card-sort pref → re-annotate immediately (don't wait on the
   // debounced DOM observer, which made sorting feel unresponsive).
-  const offPref = onPrefChange((which) => { if (which === 'card') apply(); });
+  // Options (thresholds, panel toggles) refresh the shared snapshot, then re-mark the rows.
+  const offPref = onPrefChange(async (which) => {
+    if (which === 'card') apply();
+    if (which === 'options') { opts = await getOptions().catch(() => opts); apply(); }
+  });
   registerDisposable(() => { if (obs) obs.disconnect(); clearTimeout(timer); offPref(); });
   schedule();
 }
@@ -218,13 +293,16 @@ function annotateAdds(grid, inScore) {
   registerDisposable(() => obs.disconnect());
 }
 
-function renderCuts(view, template, gridClass, cuts, ctx) {
+// `filtered`: cuts exist but options.cutsPositiveOnly hid them all (empty state says so).
+function renderCuts(view, template, gridClass, cuts, ctx, filtered = false) {
   // Empty state keeps a header + message; when there ARE cuts the reworded Moxfield header line
   // (“We found N recommended cuts …”) already labels the section, so render just the grid.
   if (!cuts.length) {
     view.replaceChildren(
       el('div', { class: 'solring-cuts-head' }, [el('div', { class: 'solring-cuts-title', text: 'EDHREC suggested cuts' })]),
-      el('div', { class: 'solring-cuts-status', text: 'No cut suggestions (could not read the deck or EDHREC returned none).' }),
+      el('div', { class: 'solring-cuts-status', text: filtered
+        ? 'No cut suggestions with a cut score above 0. Turn off “Only suggest cards with a cut score above 0” in Solring Options to see all.'
+        : 'No cut suggestions (could not read the deck or EDHREC returned none).' }),
     );
     return;
   }
@@ -239,6 +317,7 @@ function renderCuts(view, template, gridClass, cuts, ctx) {
 function buildCutCard(template, cut, ctx) {
   const cell = template.cloneNode(true);
   cell.classList.add('solring-cut-cell');
+  cell.setAttribute('data-solring-cut', frontKey(cut.name));
   const card = cell.querySelector('.decklist-card') || cell;
   const ph = card.querySelector('.decklist-card-phantomsearch');
   if (ph) ph.textContent = cut.name;
@@ -292,6 +371,7 @@ function buildCutCard(template, cut, ctx) {
   const visual = card.querySelector('.img-card-visual') || card;
   visual.appendChild(scoreBadge(cut.score));
   if (cut.faces && cut.faces.length > 1) visual.appendChild(flipButton(img, cut.faces)); // MDFC face switch
+  syncBreakerBadge(cell, ctx);
   return cell;
 }
 
@@ -318,7 +398,20 @@ function wireRemove(btn, cut, ctx, cell) {
   btn.addEventListener('click', async (e) => {
     e.preventDefault(); e.stopPropagation();
     if (!hasToken()) { toast('Interact with Moxfield once so it authenticates, then retry.', true); return; }
+    // Removing the last copy of a combo piece breaks the combo: confirm first. (A decrement
+    // leaves a copy, so nothing breaks; non-combo cards remove straight away.) If the combo data
+    // is still loading, wait for it briefly (never fails; capped so a slow API can't block).
+    // In flight from the first click: a double-click while combo data loads can't send two edits.
+    if (btn.disabled) return;
     cell.classList.add('solring-cut-busy'); btn.disabled = true;
+    const idle = () => { cell.classList.remove('solring-cut-busy'); btn.disabled = false; };
+    if (cut.quantity <= 1 && ctx.breakersReady) {
+      let timer;
+      await Promise.race([ctx.breakersReady, new Promise((r) => { timer = setTimeout(r, 1500); })]);
+      clearTimeout(timer);
+    }
+    const combos = cut.quantity > 1 ? null : ctx.breakers.get(frontKey(cut.name));
+    if (combos && combos.length && !(await confirmRemove(cut.name, combos, btn))) { idle(); if (btn.isConnected) btn.focus(); return; } // focus: the confirm's return-focus hit a disabled button
     try {
       if (cut.quantity > 1) {
         const next = cut.quantity - 1;
@@ -327,18 +420,51 @@ function wireRemove(btn, cut, ctx, cell) {
         const count = cell.querySelector('.solring-cut-count');
         if (next > 1) { if (count) count.textContent = `×${next}`; } else if (count) count.remove();
         toast('Successfully removed one from main deck!');
-        cell.classList.remove('solring-cut-busy'); btn.disabled = false;
+        idle();
       } else {
         await removeCard(ctx.editId, 'mainboard', cut.cardId);
         toast('Successfully removed one from main deck!');
+        cut.removed = true; // a live option toggle re-derives the list without it
         cell.remove();
+        if (ctx.breakers.size) { dropCombosWith(ctx.breakers, cut.name); syncBreakerBadges(ctx); } // its partners no longer combo
         bumpCount(-1);
+        if (ctx.onRemoved) ctx.onRemoved();
       }
     } catch (err) {
-      cell.classList.remove('solring-cut-busy'); btn.disabled = false;
+      idle();
       toast(`Couldn’t remove “${cut.name}” (${(err && err.message) || 'error'}).`, true);
     }
   });
+}
+
+// ---- Combo breakers ----
+
+// Spellbook find-my-combos for the live deck (worker, cached under sbook:). Any failure → no map,
+// no badges, no confirm (fail-silent).
+async function loadBreakers(deck, ctx) {
+  try {
+    const main = Object.values(deck.boards.mainboard).map((e) => e.name);
+    const res = await getBuildData({ op: 'combos', commanders: deck.commanders, cards: main });
+    if (!res || !res.results || !installed || !isRecoRoute()) return;
+    ctx.breakers = comboBreakers(res.results, [...(deck.commanders || []), ...main]);
+    syncBreakerBadges(ctx);
+  } catch { /* no combo data → no warnings */ }
+}
+
+function syncBreakerBadges(ctx) {
+  if (!ctx.view || !ctx.view.isConnected) return;
+  ctx.view.querySelectorAll('.solring-cut-cell[data-solring-cut]').forEach((cell) => syncBreakerBadge(cell, ctx));
+  closeBreakerPop();
+}
+
+// Add / drop the red ⓘ on one cut cell to match ctx.breakers.
+function syncBreakerBadge(cell, ctx) {
+  const current = () => ctx.breakers.get(cell.getAttribute('data-solring-cut')) || [];
+  const existing = cell.querySelector('.solring-breaker');
+  if (!current().length) { if (existing) existing.remove(); return; }
+  if (existing) return;
+  const visual = cell.querySelector('.img-card-visual') || cell.querySelector('.decklist-card') || cell;
+  visual.appendChild(breakerBadge(current));
 }
 
 function bumpCount(delta) {

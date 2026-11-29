@@ -5,9 +5,12 @@
 
 import { getDeckById, searchByAuthor, importByUrl } from './api.js';
 import { extractDeck, extractHit, isStub } from './extract.js';
-import { getEntry, setEntry, isFresh, isFreshTtl, dedupe, SCHEMA_VERSION, ENRICH_TTL_MS, SBOOK_TTL_MS, recordPowerPoint } from './cache.js';
+import { getEntry, setEntry, isFresh, isFreshTtl, dedupe, SCHEMA_VERSION, ENRICH_TTL_MS, SBOOK_TTL_MS, SCRY_INFO_TTL_MS, SCRY_FLAGS_TTL_MS, recordPowerPoint } from './cache.js';
 import { commanderSlug, inclusionByName, stockMeter, commanderPopularity, fetchEdhrec } from './sources/edhrec.js';
 import { fetchMyCombos, nearMissCombos } from './sources/spellbook.js';
+import { fetchRecs } from './sources/edhrec-recs.js';
+import { fetchEdhrecPage, themesOf, themeCards, topCommanders, cardSlug } from './sources/edhrec-build.js';
+import { searchCommanders, fetchCardLookup, fetchFlagSets, flagsEntry, flagsNeedFetch, frontFace } from './sources/scryfall.js';
 import { md5Hex } from './md5.js';
 
 async function fetchAndCacheDeck(md5) {
@@ -135,7 +138,128 @@ async function getEnrichment({ source, md5 }) {
   return { error: `unknown enrichment source: ${source}` };
 }
 
-const HANDLERS = { getDeck, getUserDecks, importDeck, getEnrichment };
+// edhrec.com/api/recs stopped serving ACAO, so the deck-specific recs POST runs here (host grant).
+const getRecs = ({ commanders, cards }) => fetchRecs(commanders, cards);
+
+// Guided Deck Builder: the SHAPED result of one EDHREC page per op, cached TTL-only
+// (ebuild:<op>:<path>). Raw pages run ~120 KB each and would crowd deck:* analyses out of the
+// storage quota; cache.js keeps display fields only. Old raw ebuild:<path> entries are never read
+// again and age out through eviction. fresh (the builder's reload button) skips the TTL and
+// overwrites the entry; a failed fresh fetch still serves the cached copy.
+async function buildPage(op, path, shape, fresh = false) {
+  const key = `ebuild:${op}:${path}`;
+  const entry = await dedupe(fresh ? `${key}:fresh` : key, async () => {
+    const cached = await getEntry(key);
+    if (!fresh && isFreshTtl(cached, ENRICH_TTL_MS)) return cached;
+    const json = await fetchEdhrecPage(path);
+    if (!json) return fresh && cached && cached.data ? cached : null;
+    return setEntry(key, shape(json));
+  });
+  return entry && entry.data ? entry.data : null;
+}
+
+// Raw Spellbook find-my-combos results for an arbitrary in-progress deck (content scripts
+// compute keyCombos from them). Cached by a hash of the sorted card list, like spellbookEnrichment.
+async function buildCombos(commanders, cards, fresh = false) {
+  const cmds = (commanders || []).filter(Boolean);
+  const names = (cards || []).filter(Boolean);
+  if (!cmds.length) return { miss: true };
+  const key = `sbook:${md5Hex([...cmds, ...names].sort().join('|'))}`;
+  const entry = await dedupe(fresh ? `${key}:fresh` : key, async () => {
+    const cached = await getEntry(key);
+    if (!fresh && isFreshTtl(cached, SBOOK_TTL_MS)) return cached;
+    const results = await fetchMyCombos(cmds.map((card) => ({ card, quantity: 1 })), names.map((card) => ({ card, quantity: 1 })));
+    if (!results) return fresh && cached && cached.data ? cached : null;
+    return setEntry(key, results);
+  });
+  return entry && entry.data ? { results: entry.data } : { miss: true };
+}
+
+async function getBuildData({ op, commanders, theme, card, cards, fresh = false }) {
+  if (op === 'combos') return buildCombos(commanders, cards, !!fresh);
+  let path = null; let shape = null;
+  if (op === 'themes') {
+    const slug = commanderSlug(commanders);
+    if (slug) { path = `commanders/${slug}`; shape = (j) => ({ themes: themesOf(j) }); }
+  } else if (op === 'theme') {
+    const slug = commanderSlug(commanders);
+    if (slug && theme) { path = `commanders/${slug}/${theme}`; shape = (j) => ({ cards: themeCards(j) }); }
+  } else if (op === 'byTheme') {
+    if (theme) { path = `tags/${theme}`; shape = (j) => ({ commanders: topCommanders(j) }); }
+  } else if (op === 'byCard') {
+    const slug = card && cardSlug(card);
+    if (slug) { path = `cards/${slug}`; shape = (j) => ({ commanders: topCommanders(j) }); }
+  }
+  if (!path) return { miss: true };
+  return (await buildPage(op, path, shape, !!fresh)) || { miss: true };
+}
+
+// Guided Deck Builder: Scryfall data. Card info is cached per front-face key (scry:<key>, 1 day);
+// only uncached names hit the network. Flag lists are cached whole (scry:flags, 7 days, served
+// stale when a refresh fails) and go over the wire as arrays. fresh (the builder's reload button)
+// refetches every name / the flag lists regardless of age and overwrites the entries; a name the
+// fresh fetch couldn't get still falls back to its cached entry.
+
+async function cardInfo(names, fresh = false) {
+  const info = {};
+  const missing = [];
+  for (const name of (names || [])) {
+    const key = frontFace(name);
+    const cached = await getEntry(`scry:${key}`);
+    // An entry cached before a field was kept is refetched once: eur/tix (non-USD prices aren't
+    // "unknown"), cmc/oracle (the TCGplayer land formula).
+    // v2 not-found entries only: older ones came from full "A // B" lookups Scryfall can't resolve.
+    if (fresh || !isFreshTtl(cached, SCRY_INFO_TTL_MS) || (cached.data.notFound ? cached.data.v !== 2 : !('eur' in cached.data && 'oracle' in cached.data))) missing.push(name);
+    else if (!cached.data.notFound) info[key] = cached.data; // negative entries stay absent
+  }
+  if (missing.length) {
+    const { info: found, notFound } = await fetchCardLookup(missing);
+    for (const [key, card] of Object.entries(found)) {
+      info[key] = card;
+      await setEntry(`scry:${key}`, card);
+    }
+    for (const key of notFound) await setEntry(`scry:${key}`, { notFound: true, v: 2 });
+    if (fresh) { // a failed batch: keep serving what was cached
+      const nf = new Set(notFound);
+      for (const name of missing) {
+        const key = frontFace(name);
+        if (info[key] || nf.has(key)) continue;
+        const cached = await getEntry(`scry:${key}`);
+        if (cached && cached.data && !cached.data.notFound) info[key] = cached.data;
+      }
+    }
+  }
+  return info;
+}
+
+async function flagLists(fresh = false) {
+  const key = 'scry:flags';
+  const entry = await dedupe(fresh ? `${key}:fresh` : key, async () => {
+    const cached = await getEntry(key);
+    // Pre-v2 entries refetch once; a v2 entry with a failed optional list (tutors/stax) retries daily.
+    if (!fresh && !flagsNeedFetch(cached, Date.now(), SCRY_FLAGS_TTL_MS)) return cached;
+    const sets = await fetchFlagSets();
+    // Stale-on-error: an expired copy beats none (empty lists would lift the bracket limits).
+    if (!sets) {
+      // A failed daily retry of an optional list: restamp it (fetchedAt kept) so it waits another day.
+      if (cached && cached.data && cached.data.optFailedAt != null) {
+        await chrome.storage.local.set({ [key]: { ...cached, data: { ...cached.data, optFailedAt: Date.now() } } }).catch(() => {});
+      }
+      return cached && cached.data ? cached : null;
+    }
+    return setEntry(key, flagsEntry(sets, cached && cached.data, Date.now()));
+  });
+  return entry && entry.data ? entry.data : { miss: true };
+}
+
+async function getCardData({ op, q, names, fresh = false }) {
+  if (op === 'search') return { commanders: q && String(q).trim() ? await searchCommanders(String(q).trim()) : [] };
+  if (op === 'info') return { info: await cardInfo(names, !!fresh) };
+  if (op === 'flags') return flagLists(!!fresh);
+  return { miss: true };
+}
+
+const HANDLERS = { getDeck, getUserDecks, importDeck, getEnrichment, getRecs, getBuildData, getCardData };
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   const handler = msg && HANDLERS[msg.type];

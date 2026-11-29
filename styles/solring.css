@@ -1,6 +1,7 @@
 /* Solring — injected CommanderSalt UI. Namespaced `solring-`, blended into
    Moxfield's surfaces. Rating color is used only as a meaningful data accent,
-   always paired with a letter/label. Light + dark via [data-bs-theme]. */
+   always paired with a letter/label. Light + dark via Moxfield's .darkmode class (html/body);
+   [data-bs-theme] kept as a fallback. */
 
 :root {
   /* Grades run A–D (high = bad): A worst → red, D best → green. */
@@ -25,7 +26,7 @@
 }
 /* Only the rating ramp needs explicit dark values (brighter on dark); the
    surfaces/text/borders above already follow Moxfield's --bs-* vars. */
-[data-bs-theme='dark'], .solring-dark {
+[data-bs-theme='dark'], .darkmode, .solring-dark {
   --solring-rating-a: #ff6b6b;
   --solring-rating-b: #f0883e;
   --solring-rating-c: #e3b341;
@@ -140,6 +141,14 @@
   border: 1px solid var(--solring-border); border-radius: 6px; background: var(--solring-surface);
 }
 .solring-panel-section[hidden] { display: none; }
+.solring-container[hidden] { display: none; }
+/* Moxfield's 2026-11 deck page spaces its sections with a flex gap (gap-5): replace our own
+   mt-3/mb-5 there so the panel has 1.5rem above and below. Older layouts keep the margins. */
+.d-flex[class*="gap-"] > .solring-container { margin-top: 0 !important; margin-bottom: -1.5rem !important; } /* gap-5 (3rem) − 1.5rem = the 1.5rem above it */
+.solring-container > .solring-panel { margin-bottom: 0; } /* the container / page gap spaces it */
+/* No section open below the grade tiles: drop their bottom margin so the body's padding is the
+   same above and below the tiles (else 2× at the bottom). */
+.solring-panel-body:not(:has(> :is(.solring-panel-section, .solring-combos):not([hidden]))) > .solring-grade-tiles { margin-bottom: 0; }
 .solring-pl-h { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--solring-text-2); margin-bottom: 0.4rem; }
 /* One-line description under a group header (e.g. Synergy → Anchors / Hubs). */
 .solring-pl-desc { font-size: 0.7rem; color: var(--solring-text-2); margin: 0.4rem 0; line-height: 1.3; }
@@ -512,19 +521,10 @@
 
 /* ---- per-card Info panel (card-detail modal sidebar, ~220px wide) ---- */
 .solring-card-modal {
-  /* The image column is inline-block (shrink-to-content), sized by the buy/price block
-     above it (wider than the centered card image). `contain: inline-size` stops our own
-     content from contributing to that intrinsic width — so the column stays buy-block-wide
-     and width:100% fills the panel to match, instead of a long tag/synergy list stretching
-     the whole modal. No JS measurement needed. */
+  /* `contain: inline-size` stops our content from contributing to the left column's
+     intrinsic width, so a long tag/synergy list can't stretch the modal. */
   width: 100%; contain: inline-size; box-sizing: border-box; text-align: left;
-  margin-top: 1rem; font-size: 0.85rem;
-}
-/* On mobile the modal columns stack: widen the (normally image-width) container to the
-   full column so the panel uses the full modal-body width like the oracle text / rulings
-   below — the card image stays centered at its own width (mx-auto), it does not stretch. */
-@media (max-width: 575.98px) {
-  .modal-body .deckviewmodal-image-container { width: 100%; }
+  font-size: 0.85rem;
 }
 .solring-card-modal .solring-panel-bar.solring-cm-bar { cursor: default; }
 .solring-card-modal .solring-panel-bar.solring-cm-bar:focus-visible { outline: 0; }
@@ -721,15 +721,19 @@ html.solring-wide .container { max-width: unset !important; }
    the header row and sitting on one line before that pill. */
 .solring-cuts-tabs {
   display: inline-flex; align-items: center; gap: 2px; vertical-align: middle;
-  height: 38px; padding: 3px; border-radius: 20px; background: rgb(216, 216, 216); margin: 0;
+  height: 38px; padding: 3px; border-radius: 20px; background: rgb(216, 216, 216); margin: 0 0 1.5rem; /* fallback spot above the grid */
 }
-.solring-cuts-tabs + .ms-4 { display: inline-block; vertical-align: middle; } /* keep the view pill on the same line */
+.d-flex > .solring-cuts-tabs { margin: 0; flex-shrink: 0; } /* in the header row next to the select */
+/* Same look as Moxfield's own list/grid view toggle (2026-11-28 redesign): grey track, white
+   active pill, primary-coloured text; dark: black track, #333 active pill. */
 .solring-cuts-tab {
-  border: 0; background: transparent; padding: 0 0.9rem; height: 100%; border-radius: 20px;
-  font-weight: 600; cursor: pointer; color: #333; opacity: 0.85; font-size: 0.85rem; line-height: 1;
+  border: 0; background: transparent; padding: 0 0.9rem; height: 100%; border-radius: 18px;
+  font-weight: 600; cursor: pointer; color: var(--bs-primary, #731fa1); opacity: 0.85; font-size: 0.85rem; line-height: 1;
 }
 .solring-cuts-tab:hover { opacity: 1; }
-.solring-cuts-tab.active { background: var(--solring-accent, #8b5cf6); color: #fff; opacity: 1; }
+.solring-cuts-tab.active { background: #fff; color: var(--bs-primary, #731fa1); opacity: 1; }
+.darkmode .solring-cuts-tabs { background: #000; }
+.darkmode .solring-cuts-tab.active { background: #333; }
 .solring-cuts-head { margin-bottom: 1rem; }
 .solring-cuts-title { font-size: 1.1rem; font-weight: 700; }
 .solring-cuts-hedge { font-size: 0.85rem; opacity: 0.7; max-width: 60ch; }
@@ -750,5 +754,363 @@ html.solring-wide .container { max-width: unset !important; }
   position: absolute; top: 4px; left: 4px; z-index: 3;
   background: rgba(0,0,0,0.72); font-variant-numeric: tabular-nums;
 }
+/* Combo breaker: red ⓘ (top-right of the art) on a cut that is a piece of one of the deck's
+   combos; hover/click opens a red-accented popover, and its "−" asks first (confirm dialog). */
+.solring-breaker {
+  position: absolute; top: 4px; right: 4px; z-index: 4;
+  display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem;
+  border-radius: 50%; background: var(--solring-rating-a); color: var(--bs-white, #fff);
+  font-size: 1rem; font-weight: 700; line-height: 1; cursor: pointer; box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+}
+.solring-breaker:focus-visible { outline: 2px solid var(--solring-text); outline-offset: 2px; }
+.solring-breaker-pop, .solring-breaker-dialog {
+  border: 1px solid var(--solring-rating-a); border-left-width: 4px; border-radius: 6px;
+  background: var(--bs-body-bg, var(--solring-surface)); color: var(--solring-text);
+  font-size: 0.8rem; line-height: 1.35; box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
+}
+.solring-breaker-pop { position: fixed; z-index: 2147482000; width: 300px; max-width: calc(100vw - 8px); padding: 0.5rem 0.65rem; }
+.solring-breaker-title { font-weight: 700; color: var(--solring-rating-a); margin-bottom: 0.3rem; }
+.solring-breaker-list { list-style: none; margin: 0; padding: 0; }
+.solring-breaker-list li { padding: 0.25rem 0; border-top: 1px solid var(--solring-border); }
+.solring-breaker-list li:first-child { border-top: 0; }
+.solring-breaker-pieces { display: block; font-weight: 600; }
+.solring-breaker-produces { display: block; color: var(--solring-text-2); }
+.solring-breaker-link { font-size: 0.75rem; color: var(--solring-accent); }
+.solring-breaker-more { color: var(--solring-text-2); }
+.solring-breaker-confirm {
+  position: fixed; inset: 0; z-index: 2147482500; display: flex; align-items: center; justify-content: center;
+  padding: 16px; background: rgb(0 0 0 / 0.45);
+}
+.solring-breaker-dialog { width: 420px; max-width: 100%; padding: 0.9rem 1rem; font-size: 0.875rem; }
+.solring-breaker-ask { margin-top: 0.6rem; font-weight: 600; }
+.solring-breaker-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.75rem; }
+.solring-breaker-remove { background: var(--solring-rating-a); border-color: var(--solring-rating-a); color: var(--bs-white, #fff); }
+.solring-breaker-remove:hover, .solring-breaker-remove:focus-visible { background: var(--solring-rating-a); color: var(--bs-white, #fff); filter: brightness(1.1); }
+/* Dark mode's brighter red needs dark text for contrast (same theme selectors as the dark tokens). */
+:is([data-bs-theme='dark'], .darkmode, .solring-dark) :is(.solring-breaker, .solring-breaker-remove, .solring-breaker-remove:hover, .solring-breaker-remove:focus-visible) { color: #1b1f24; }
 /* Removal toast reuses Moxfield's own .autosave-notification class for styling (see toast() in
    recommendations.js) — no custom rules needed. */
+
+/* ---- Guided Deck Builder: commander + playstyle picker (render-picker.js) ----
+   Lives inside Moxfield's "Create New Deck" modal and next to the deck view's
+   "Pick a Commander" alert. Tokens only; follows Moxfield's --bs-* theme. */
+.modal-dialog.solring-picker-wide { --bs-modal-width: min(860px, calc(100vw - 2rem)); max-width: var(--bs-modal-width); }
+.solring-picker-entry { display: block; white-space: normal; }
+span.solring-picker-entry { display: inline; }
+.solring-picker-link {
+  display: inline-flex; align-items: center; gap: 0.35rem; margin-top: 0.4rem; padding: 0;
+  border: 0; background: none; color: var(--solring-accent); font-weight: 600; font-size: 0.875rem;
+  cursor: pointer; white-space: normal; text-align: left;
+}
+.solring-picker-link:hover { text-decoration: underline; }
+.solring-picker-link:focus-visible { outline: 2px solid var(--solring-accent); outline-offset: 2px; border-radius: 3px; }
+.solring-picker-link-inline { margin: 0 0 0 0.75rem; }
+.solring-picker-msg { margin-top: 0.35rem; font-size: 0.8rem; color: var(--solring-text-2); white-space: normal; }
+.solring-picker-msg[hidden] { display: none; }
+
+.solring-picker-panel {
+  margin: 0.5rem 0 1rem; padding: 0.75rem; border: 1px solid var(--solring-border); border-radius: 8px;
+  background: var(--solring-surface-2); color: var(--solring-text); font-size: 0.875rem;
+}
+.solring-picker-panel[hidden] { display: none; }
+.solring-picker-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.6rem;
+}
+.solring-picker-modes { display: inline-flex; border: 1px solid var(--solring-border); border-radius: 999px; overflow: hidden; }
+.solring-picker-mode {
+  border: 0; background: transparent; color: var(--solring-text-2); font-size: 0.75rem; padding: 0.25rem 0.65rem; cursor: pointer;
+}
+/* Tinted accent + body text rather than solid accent + white: Moxfield's dark-mode accent is a
+   light purple, where white text would be unreadable. */
+.solring-picker-mode.solring-on {
+  background: color-mix(in srgb, var(--solring-accent) 22%, transparent); color: var(--solring-text); font-weight: 600;
+}
+.solring-picker-mode:focus-visible { outline: 2px solid var(--solring-accent); outline-offset: -2px; }
+.solring-picker-cols { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 0.25rem; }
+.solring-picker-col { flex: 1 1 260px; min-width: 0; max-height: 340px; overflow-y: auto; }
+.solring-picker-colh {
+  margin: 0.5rem 0 0.35rem; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.05em;
+  text-transform: uppercase; color: var(--solring-text-2);
+}
+.solring-picker-empty { padding: 0.5rem 0; color: var(--solring-text-2); }
+.solring-picker-cmd {
+  display: flex; align-items: center; gap: 0.6rem; padding: 0.35rem; border: 1px solid transparent;
+  border-radius: 6px; cursor: pointer;
+}
+.solring-picker-cmd:hover { background: var(--bs-modal-bg, var(--solring-surface)); }
+.solring-picker-cmd.solring-on { border-color: var(--solring-accent); background: var(--bs-modal-bg, var(--solring-surface)); }
+.solring-picker-cmd:focus-visible { outline: 2px solid var(--solring-accent); outline-offset: -2px; }
+.solring-picker-art {
+  flex: none; width: 34px; height: 46px; border-radius: 4px; object-fit: cover; object-position: center 18%;
+  background: var(--solring-border);
+}
+.solring-picker-cmdtext { min-width: 0; }
+.solring-picker-name { font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+.solring-picker-meta { display: flex; align-items: center; gap: 0.4rem; font-size: 0.75rem; color: var(--solring-text-2); }
+.solring-picker-pips { display: inline-flex; gap: 2px; }
+.solring-picker-pip { font-size: 0.8rem; margin: 0 !important; }
+.solring-picker-pip-plain {
+  display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 50%;
+  border: 1px solid var(--solring-border); background: var(--solring-surface); font-size: 0.55rem; font-weight: 700;
+}
+.solring-picker-play {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; width: 100%;
+  margin-bottom: 0.35rem; padding: 0.4rem 0.6rem; border: 1px solid var(--solring-border); border-radius: 6px;
+  background: var(--bs-modal-bg, var(--solring-surface)); color: var(--solring-text); text-align: left; cursor: pointer;
+}
+.solring-picker-play.solring-on { border-color: var(--solring-accent); box-shadow: inset 3px 0 0 var(--solring-accent); }
+.solring-picker-play:focus-visible { outline: 2px solid var(--solring-accent); outline-offset: -2px; }
+.solring-picker-play small { flex: none; color: var(--solring-text-2); }
+.solring-picker-playtext { flex: 1; min-width: 0; }
+/* Playstyle row: the select button + its ⓘ help button side by side (a button can't nest one). */
+.solring-picker-playrow { display: flex; align-items: stretch; gap: 0.3rem; margin-bottom: 0.35rem; }
+.solring-picker-playrow .solring-picker-play { margin-bottom: 0; flex: 1; min-width: 0; }
+.solring-picker-info {
+  flex: none; width: 1.9rem; border: 1px solid var(--solring-border); border-radius: 6px;
+  background: var(--bs-modal-bg, var(--solring-surface)); color: var(--solring-text-2); font-size: 0.95rem; line-height: 1; cursor: help;
+}
+.solring-picker-info:hover, .solring-picker-info[aria-expanded="true"] { color: var(--solring-text); border-color: var(--solring-accent); }
+.solring-picker-info:focus-visible { outline: 2px solid var(--solring-accent); outline-offset: 1px; }
+/* The ⓘ popover: fixed (the result columns scroll and would clip it), inside the dialog. */
+.solring-picker-help {
+  position: fixed; z-index: 2147482000; width: 260px; max-width: calc(100vw - 8px); padding: 0.5rem 0.65rem;
+  border: 1px solid var(--solring-border); border-radius: 6px; background: var(--bs-modal-bg, var(--solring-surface));
+  color: var(--solring-text); font-size: 0.8rem; line-height: 1.35; box-shadow: 0 4px 16px rgb(0 0 0 / 0.18); white-space: normal;
+}
+.solring-picker-help[hidden] { display: none; }
+.solring-picker-help strong { display: block; margin-bottom: 0.15rem; }
+.solring-picker-bar { display: block; height: 4px; margin-top: 0.25rem; border-radius: 2px; background: var(--solring-border); overflow: hidden; }
+.solring-picker-bar i { display: block; height: 100%; background: var(--solring-mark-synergy); }
+.solring-picker-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;
+  margin-top: 0.6rem; font-size: 0.8rem; color: var(--solring-text-2);
+}
+.solring-picker-use { white-space: normal; text-align: left; }
+
+/* ---- Guided Deck Builder: build view (render-builder.js, Layout A "Inline tiers") ----
+   Panel above Moxfield's decklist, decklist row checkboxes + selection bar, Auto-complete preview
+   modal, write toast. Tokens only; dark mode follows Moxfield's --bs-* vars (+ .darkmode). */
+/* 1.5rem around the panel, like the Solring Stats panel: −0.5rem trims the Deck List header's 2rem margin. */
+.solring-builder { margin: -0.5rem 0 1.5rem; }
+/* Own stacking context at level 0: the sticky rules bar (z 3 inside) stays above the tiles but
+   beneath Moxfield's fixed bars (its bottom deck-stats bar is z 2), never painted over them. */
+.solring-builder { position: relative; z-index: 0; }
+/* Not overflow:hidden like the report card: the rules bar is sticky inside the panel. */
+.solring-builder-panel { overflow: visible; margin: 0; }
+/* Inner radius = panel radius (8px) − its 1px border, so the bar's corners run parallel to the border. */
+.solring-builder-panel .solring-panel-bar { border-radius: 7px 7px 0 0; }
+.solring-builder-panel:not(.solring-open) .solring-panel-bar { border-radius: 7px; }
+.solring-builder-body { border-radius: 0 0 8px 8px; }
+.solring-builder-label {
+  margin: 0 0 0.4rem; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.05em;
+  text-transform: uppercase; color: var(--solring-text-2);
+}
+.solring-builder-rules .solring-builder-label, .solring-builder-head .solring-builder-label { margin: 0; }
+.solring-builder-rules {
+  position: sticky; top: var(--solring-builder-top, 0px); z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem;
+  margin: -0.85rem -0.85rem 0.75rem; padding: 0.6rem 0.85rem;
+  background: var(--solring-surface); border-bottom: 1px solid var(--solring-border);
+}
+.solring-builder-chip {
+  display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.15rem 0.6rem;
+  border: 1px solid var(--solring-border); border-radius: 999px; background: var(--solring-surface-2);
+  color: var(--solring-text); font-size: 0.78rem; line-height: 1.5; white-space: nowrap;
+}
+.solring-builder-chip small { color: var(--solring-text-2); }
+.solring-builder-chip .form-check-input { margin: 0; float: none; }
+.solring-builder-owned { cursor: pointer; }
+.solring-builder-owned.solring-disabled { cursor: not-allowed; color: var(--solring-text-2); }
+.solring-builder-rulebtn { cursor: pointer; }
+.solring-builder-rulebtn:hover { border-color: var(--solring-accent); }
+.solring-builder-rulebtn:focus-visible, .solring-builder-pick:focus-visible { outline: 2px solid var(--solring-accent); outline-offset: 1px; }
+.solring-builder-meter { display: inline-block; width: 46px; height: 5px; border-radius: 3px; background: var(--solring-border); overflow: hidden; }
+.solring-builder-meter i { display: block; height: 100%; background: var(--solring-rating-d); }
+.solring-builder-meter.solring-warn i { background: var(--solring-rating-b); }
+.solring-builder-spacer { flex: 1 1 auto; }
+.solring-builder-ac { white-space: nowrap; }
+
+.solring-builder-ruleform {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem 1rem; margin: 0 0 0.75rem;
+  padding: 0.6rem 0.75rem; border: 1px solid var(--solring-border); border-radius: 6px; background: var(--solring-surface-2);
+}
+.solring-builder-field { display: flex; flex-direction: column; gap: 0.2rem; margin: 0; font-size: 0.75rem; color: var(--solring-text-2); }
+.solring-builder-field .form-control, .solring-builder-field .form-select { width: auto; min-width: 7rem; }
+.solring-builder-range { display: inline-flex; align-items: center; gap: 0.3rem; }
+.solring-builder-range .form-control { min-width: 0; width: 4.5rem; }
+.solring-builder-gc .form-control { width: 7.5rem; }
+.solring-builder-linkbtn {
+  padding: 0; border: 0; background: none; color: var(--solring-accent); font-size: 0.75rem;
+  text-decoration: underline; white-space: nowrap; cursor: pointer;
+}
+.solring-builder-linkbtn[hidden] { display: none; }
+.solring-builder-checks { display: flex; flex-direction: column; gap: 0.2rem; }
+.solring-builder-checkrow { display: inline-flex; align-items: center; gap: 0.4rem; flex-wrap: nowrap; }
+.solring-builder-check { display: inline-flex; align-items: center; gap: 0.35rem; margin: 0; font-size: 0.8rem; color: var(--solring-text); cursor: pointer; }
+.solring-builder-check .form-check-input { margin: 0; float: none; }
+.solring-builder-formfoot { display: flex; align-items: center; gap: 0.6rem; margin-left: auto; }
+.solring-builder-err { color: var(--solring-rating-a); font-size: 0.8rem; }
+.solring-builder-power {
+  margin: 0 0 0.75rem; padding: 0.35rem 0.6rem; border-left: 3px solid var(--solring-mark-power);
+  background: var(--solring-surface-2); border-radius: 0 6px 6px 0; font-size: 0.85rem;
+}
+.solring-builder-head { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+.solring-builder-head .form-select.solring-builder-theme { width: auto; max-width: 100%; display: inline-block; }
+.solring-builder-note { color: var(--solring-text-2); font-size: 0.82rem; }
+.solring-builder-hidden { margin: -0.4rem 0 0.75rem; }
+.solring-builder-tier { margin-bottom: 1rem; }
+.solring-builder-tier:last-child { margin-bottom: 0; }
+.solring-builder-landnote { margin-bottom: 0.5rem; white-space: normal; }
+.solring-builder-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 0.5rem; }
+.solring-builder-more { margin-top: 0.4rem; }
+
+.solring-builder-tile {
+  position: relative; display: flex; flex-direction: column; min-width: 0;
+  border: 1px solid var(--solring-border); border-radius: 8px; background: var(--solring-surface); overflow: hidden;
+}
+/* Hover like Solring's clickable surfaces (accent border) + a slight lift like Moxfield's card grid. */
+.solring-builder-tile { transition: border-color 0.12s ease, transform 0.12s ease, box-shadow 0.12s ease; }
+.solring-builder-tile:hover {
+  border-color: var(--solring-accent); transform: translateY(-2px);
+  box-shadow: 0 4px 10px color-mix(in srgb, #000 18%, transparent);
+}
+@media (prefers-reduced-motion: reduce) { .solring-builder-tile, .solring-builder-tile:hover { transition: none; transform: none; } }
+.solring-builder-tile [data-solring-card][data-href], .solring-builder-tile [data-solring-card][data-resolve] { cursor: pointer; }
+.solring-builder-tile .solring-builder-name[data-solring-card]:hover { color: var(--solring-accent); }
+.solring-builder-art[data-solring-card]:focus-visible { outline: 2px solid var(--solring-accent); outline-offset: -2px; }
+.solring-builder-art { display: block; width: 100%; aspect-ratio: 488 / 680; object-fit: cover; background: var(--solring-surface-2); }
+.solring-builder-noart { display: flex; align-items: flex-end; padding: 0.4rem; font-size: 0.75rem; font-weight: 600; overflow-wrap: anywhere; }
+.solring-builder-name {
+  padding: 0.3rem 0.4rem 0; font-size: 0.75rem; font-weight: 600; line-height: 1.2;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.solring-builder-meta { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; padding: 0.2rem 0.4rem 0.35rem; font-size: 0.7rem; color: var(--solring-text-2); }
+.solring-builder-syn { color: var(--solring-mark-synergy); font-weight: 600; }
+.solring-builder-gc { color: var(--solring-rating-b); font-weight: 700; }
+.solring-builder-price { margin-left: auto; font-variant-numeric: tabular-nums; }
+.solring-builder-add {
+  position: absolute; top: 0.35rem; right: 0.35rem; z-index: 1; width: 1.75rem; height: 1.75rem; padding: 0;
+  border-radius: 50%; font-weight: 700; line-height: 1; box-shadow: 0 1px 3px color-mix(in srgb, #000 35%, transparent);
+}
+.btn.solring-builder-add-icon, .solring-builder-add-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  background-image: linear-gradient(currentColor, currentColor), linear-gradient(currentColor, currentColor);
+  background-size: 0.75rem 2px, 2px 0.75rem; background-position: center; background-repeat: no-repeat;
+}
+/* Deck-cleanup "−": one CSS bar (a font minus sits off-centre in the round button, like "+"). */
+.btn.solring-builder-cut-icon, .solring-builder-cut-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-size: 0.75rem 2px; background-position: center; background-repeat: no-repeat;
+}
+.solring-builder-cutscore { color: var(--solring-rating-a); font-weight: 600; }
+/* Combo-breaker ⓘ on a builder cut: top-left, the "−" owns the top-right corner. */
+.solring-builder-cut .solring-breaker { top: 0.35rem; left: 0.35rem; right: auto; z-index: 2; }
+.solring-builder-tile.solring-blocked > :not(.solring-builder-why) { opacity: 0.45; }
+.solring-builder-tile.solring-blocked .solring-builder-add { display: none; }
+.solring-builder-why {
+  position: absolute; top: 0.35rem; left: 0.35rem; right: 0.35rem; z-index: 1; padding: 0.15rem 0.3rem;
+  border-radius: 4px; background: var(--solring-rating-a); color: var(--bs-white, #fff); font-size: 0.66rem; line-height: 1.25;
+}
+.solring-builder-combo {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--solring-mark-power) 14%, transparent), color-mix(in srgb, var(--solring-accent) 10%, transparent));
+}
+/* Combo tile: pieces fanned like cards on top (missing = accent outline + "+ add" badge, in-deck =
+   muted), then produces, the piece refs, and the bracket label + add pill. Fan height keeps the
+   tile close to a card tile's footprint. */
+.solring-builder-fan { position: relative; flex: none; aspect-ratio: 488 / 640; margin: 0.4rem 0.4rem 0; }
+.solring-builder-fanpiece {
+  --gap: calc((100% - 70%) / max(var(--n) - 1, 1));
+  position: absolute; top: calc(var(--i) * 18% / max(var(--n) - 1, 1)); left: calc(var(--i) * var(--gap)); width: 70%;
+  transform: rotate(calc((var(--i) - (var(--n) - 1) / 2) * 5deg)); transform-origin: 50% 100%;
+}
+.solring-builder-fanpiece:hover { z-index: 2; }
+.solring-builder-fanimg {
+  display: block; width: 100%; aspect-ratio: 488 / 680; object-fit: cover; border-radius: 5px;
+  background: var(--solring-surface-2); box-shadow: 0 1px 4px color-mix(in srgb, #000 35%, transparent);
+}
+.solring-builder-fanpiece .solring-builder-noart { font-size: 0.62rem; }
+.solring-builder-fanpiece.solring-missing .solring-builder-fanimg { outline: 2px solid var(--solring-accent); outline-offset: -1px; }
+.solring-builder-fanpiece.solring-indeck .solring-builder-fanimg { opacity: 0.55; filter: grayscale(0.4); }
+.solring-builder-fanbadge {
+  position: absolute; left: 50%; top: 0.25rem; transform: translateX(-50%); padding: 0 0.35rem; border-radius: 999px;
+  font-size: 0.6rem; font-weight: 700; line-height: 1.5; white-space: nowrap;
+}
+.solring-missing > .solring-builder-fanbadge { background: var(--solring-surface); color: var(--solring-accent); border: 1px solid var(--solring-accent); }
+.solring-indeck > .solring-builder-fanbadge { background: var(--solring-surface); color: var(--solring-text-2); border: 1px solid var(--solring-border); }
+.solring-builder-combohead { padding: 0.35rem 0.4rem 0; font-size: 0.62rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--solring-text-2); }
+.solring-builder-produces {
+  padding: 0.05rem 0.4rem 0; font-size: 0.75rem; font-weight: 600; line-height: 1.2; color: var(--solring-text);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
+}
+.solring-builder-pieces { margin: 0; padding: 0.15rem 0.4rem 0; list-style: none; font-size: 0.7rem; line-height: 1.3; }
+.solring-builder-pieces li { display: flex; align-items: baseline; gap: 0.3rem; min-width: 0; }
+.solring-builder-pieces .solring-cardname { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
+.solring-builder-pieces li.solring-missing .solring-cardname { color: var(--solring-text); font-weight: 600; }
+.solring-builder-pieces li.solring-indeck .solring-cardname { color: var(--solring-text-2); }
+.solring-builder-pieces .solring-cardname[data-resolve]:hover,
+.solring-builder-pieces .solring-cardname[data-href]:hover { color: var(--solring-accent); text-decoration: underline; }
+li.solring-missing .solring-builder-combo .solring-builder-meta { margin-top: auto; padding-top: 0.3rem; }
+.solring-builder-combolink { flex: none; font-weight: 600; white-space: nowrap; }
+.solring-builder-combo .solring-builder-meta { flex-wrap: nowrap; } /* bracket ellipsizes; link + add pill keep their size */
+.solring-builder-bracket { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: help; }
+.solring-builder-combo .solring-builder-add { position: static; flex: none; width: auto; height: auto; margin-left: auto; padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.72rem; }
+.solring-builder-combo.solring-blocked .solring-builder-add { display: none; }
+
+/* Decklist checkboxes + selection bar */
+.solring-builder-pick { flex: none; margin: 0 0.45rem 0 0; float: none; vertical-align: middle; cursor: pointer; }
+li.solring-builder-sel { background: color-mix(in srgb, var(--solring-rating-a) 12%, transparent); }
+.solring-builder-selbar {
+  display: inline-flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; justify-content: flex-end;
+  padding-right: 0.6rem; border-right: 1px solid var(--solring-border); font-size: 0.8rem; font-weight: 400; color: var(--solring-text); cursor: default;
+}
+.solring-builder-selbar[hidden] { display: none; }
+.solring-builder-selbar [hidden] { display: none; }
+.solring-builder-all { display: inline-flex; align-items: center; gap: 0.4rem; margin: 0; cursor: pointer; color: var(--solring-text-2); }
+.solring-builder-all .form-check-input { margin: 0; float: none; }
+.solring-builder-count { font-weight: 600; }
+.solring-builder-illegal { color: var(--solring-rating-a); font-weight: 600; }
+/* Builder header: Select all and the cards/lands summary differ in size; with line-height 1 their boxes hug
+   the glyphs, so centring puts both texts on the same visual middle. */
+.solring-builder-panel .solring-bar-right .solring-synced, .solring-builder-all > span, .solring-builder-count { line-height: 1; }
+
+/* Auto-complete preview modal */
+.solring-builder-modal-back {
+  position: fixed; inset: 0; z-index: 1060; display: flex; align-items: center; justify-content: center; padding: 1rem;
+  background: color-mix(in srgb, #000 45%, transparent);
+}
+.solring-builder-modal {
+  display: flex; flex-direction: column; width: min(720px, 100%); max-height: 85vh; overflow: auto; padding: 1rem 1rem 0;
+  border: 1px solid var(--solring-border); border-radius: 10px;
+  background: var(--bs-modal-bg, var(--solring-surface)); color: var(--solring-text); font-size: 0.875rem;
+}
+.solring-builder-modal h3 { margin: 0 0 0.25rem; font-size: 1.15rem; font-weight: 600; }
+.solring-builder-confirm { width: min(440px, 100%); }
+.solring-builder-pvsum { margin-bottom: 0.6rem; font-size: 0.78rem; color: var(--solring-text-2); }
+.solring-builder-short {
+  margin-bottom: 0.6rem; padding: 0.4rem 0.6rem; border-left: 3px solid var(--solring-rating-b); border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--solring-rating-b) 12%, transparent);
+}
+.solring-builder-pvgroup { margin-bottom: 0.6rem; }
+.solring-builder-pv {
+  display: flex; align-items: center; gap: 0.5rem; margin: 0; padding: 0.25rem 0;
+  border-bottom: 1px solid var(--solring-border); cursor: pointer;
+}
+.solring-builder-pv .form-check-input { margin: 0; float: none; flex: none; }
+.solring-builder-pvname { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.solring-builder-pv .solring-cardname { white-space: normal; }
+.solring-builder-pv .solring-cardname:hover { color: var(--solring-accent); text-decoration: underline; }
+.solring-builder-pvfoot {
+  position: sticky; bottom: 0; display: flex; justify-content: space-between; gap: 0.5rem;
+  margin-top: auto; padding: 0.75rem 0; border-top: 1px solid var(--solring-border); background: inherit;
+}
+
+/* Write toast: Moxfield's .autosave-notification look; own class so it survives route teardowns. */
+.solring-builder-toast { opacity: 0; transition: opacity 0.2s; }
+.solring-builder-toast.solring-on { opacity: 1; }
+.solring-builder-toast.solring-builder-toast-err { background: var(--solring-rating-a); }
+@media (prefers-reduced-motion: reduce) { .solring-builder-toast { transition: none; } }
+
+/* Moxfield's ad slot shows a "Support us on Patreon to remove ads and more!" banner when the ad is
+   blocked; hide it (2026-11-28 layout: wrapper > div.py-2 > div > div > a[patreon]). Matched by
+   that exact structure so other Patreon links (footer, profiles) stay. */
+div:has(> div.py-2 > div > div > a.text-body[href*="patreon.com/moxfield"]) { display: none !important; }

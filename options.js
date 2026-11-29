@@ -2,7 +2,7 @@
 // extension page, so chrome.storage + the src modules are available); open Moxfield
 // tabs react via prefs.js onPrefChange('options'). Cache size/clear use cache.js.
 
-import { getOptions, setOptions } from './src/prefs.js';
+import { getOptions, setOptions, getWide, setWide, onPrefChange } from './src/prefs.js';
 import { cachedBytes, clearCached } from './src/cache.js';
 
 const $ = (id) => document.getElementById(id);
@@ -31,6 +31,14 @@ async function render() {
   $('synergyPercentile').value = o.synergyPercentile;
   $('cacheLifetimeDays').value = String(o.cacheLifetimeDays);
   $('deckPanelDefault').value = o.deckPanelDefault;
+  $('statsEnabled').checked = o.statsEnabled !== false;
+  $('builderEnabled').checked = o.builderEnabled !== false;
+  $('builderPanelDefault').value = o.builderPanelDefault;
+  $('landFormula').checked = o.landFormula === true;
+  $('pickerEnabled').checked = o.pickerEnabled !== false;
+  $('cutsEnabled').checked = o.cutsEnabled !== false;
+  $('cutsPositiveOnly').checked = o.cutsPositiveOnly !== false;
+  $('wide').checked = await getWide();
   for (const c of COLORS) {
     const v = c.get(o);
     $(c.id).value = v || c.def;
@@ -54,6 +62,16 @@ function bind() {
   onCheck('cardPanelModal', 'cardPanelModal');
   onCheck('cardPanelSidebar', 'cardPanelSidebar');
   onCheck('accordion', 'accordion');
+  onCheck('statsEnabled', 'statsEnabled');
+  onCheck('builderEnabled', 'builderEnabled');
+  onCheck('landFormula', 'landFormula');
+  onCheck('pickerEnabled', 'pickerEnabled');
+  onCheck('cutsEnabled', 'cutsEnabled');
+  onCheck('cutsPositiveOnly', 'cutsPositiveOnly');
+  // Wide layout mirrors the page's header toggle (prefs:wide): writing it applies live in open
+  // Moxfield tabs, and a toggle on the page updates this checkbox while Options is open.
+  $('wide').addEventListener('change', () => setWide($('wide').checked));
+  onPrefChange(async (which) => { if (which === 'wide') $('wide').checked = await getWide(); });
 
   const onNum = (id, key) => {
     $(id).addEventListener('change', () => {
@@ -67,6 +85,7 @@ function bind() {
 
   $('cacheLifetimeDays').addEventListener('change', () => setOptions({ cacheLifetimeDays: Number($('cacheLifetimeDays').value) }));
   $('deckPanelDefault').addEventListener('change', () => setOptions({ deckPanelDefault: $('deckPanelDefault').value }));
+  $('builderPanelDefault').addEventListener('change', () => setOptions({ builderPanelDefault: $('builderPanelDefault').value }));
 
   for (const c of COLORS) {
     const input = $(c.id);
