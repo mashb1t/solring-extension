@@ -1109,3 +1109,8 @@ li.solring-builder-sel { background: color-mix(in srgb, var(--solring-rating-a) 
 .solring-builder-toast.solring-on { opacity: 1; }
 .solring-builder-toast.solring-builder-toast-err { background: var(--solring-rating-a); }
 @media (prefers-reduced-motion: reduce) { .solring-builder-toast { transition: none; } }
+
+/* Moxfield's ad slot shows a "Support us on Patreon to remove ads and more!" banner when the ad is
+   blocked; hide it (2026-11-28 layout: wrapper > div.py-2 > div > div > a[patreon]). Matched by
+   that exact structure so other Patreon links (footer, profiles) stay. */
+div:has(> div.py-2 > div > div > a.text-body[href*="patreon.com/moxfield"]) { display: none !important; }
