@@ -142,9 +142,9 @@
 }
 .solring-panel-section[hidden] { display: none; }
 .solring-container[hidden] { display: none; }
-/* Moxfield's 2026-11 deck page spaces its sections with a flex gap (gap-5): drop our own
-   mt-3/mb-5 there, or the gap below the panel doubles. Older layouts keep the margins. */
-.d-flex[class*="gap-"] > .solring-container { margin-top: 0 !important; margin-bottom: 0 !important; }
+/* Moxfield's 2026-11 deck page spaces its sections with a flex gap (gap-5): replace our own
+   mt-3/mb-5 there so the panel has 1.5rem above and below. Older layouts keep the margins. */
+.d-flex[class*="gap-"] > .solring-container { margin-top: 0 !important; margin-bottom: -1.5rem !important; } /* gap-5 (3rem) − 1.5rem = the 1.5rem above it */
 .solring-container > .solring-panel { margin-bottom: 0; } /* the container / page gap spaces it */
 /* No section open below the grade tiles: drop their bottom margin so the body's padding is the
    same above and below the tiles (else 2× at the bottom). */
@@ -890,7 +890,8 @@ span.solring-picker-entry { display: inline; }
 /* ---- Guided Deck Builder: build view (render-builder.js, Layout A "Inline tiers") ----
    Panel above Moxfield's decklist, decklist row checkboxes + selection bar, Auto-complete preview
    modal, write toast. Tokens only; dark mode follows Moxfield's --bs-* vars (+ .darkmode). */
-.solring-builder { margin: 0 0 0.75rem; }
+/* 1.5rem around the panel, like the Solring Stats panel: −0.5rem trims the Deck List header's 2rem margin. */
+.solring-builder { margin: -0.5rem 0 1.5rem; }
 /* Own stacking context at level 0: the sticky rules bar (z 3 inside) stays above the tiles but
    beneath Moxfield's fixed bars (its bottom deck-stats bar is z 2), never painted over them. */
 .solring-builder { position: relative; z-index: 0; }
