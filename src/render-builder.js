@@ -287,7 +287,9 @@ export async function installBuilder({ waitFor, rebuild = false }) {
     S.land = S.landFormula ? landCalc() : null;
     const rules = { ...S.build.rules, ownedOnly: !!(S.build.rules.ownedOnly && S.owned) };
     S.ctx = makeCtx({ rules, info: pricedInfo(S.info, S.pricing, deckPrices(deck, S.pricing)), pricing: S.pricing, flags: S.flags, owned: S.owned, deckNames: S.comp.names, combos: comboGuards(S.comboResults) });
-    const combos = keyCombos(S.comboResults, S.comp.unique, rules.bracket, 3);
+    // Owned-only: drop combos missing a piece you don't own BEFORE the top-3 cut, so up to 3 you can build still show.
+    const allCombos = keyCombos(S.comboResults, S.comp.unique, rules.bracket, Infinity);
+    const combos = (rules.ownedOnly ? V.ownedCombos(allCombos, S.owned).shown : allCombos).slice(0, 3);
     S.tiers = buildTiers({ themeCards: S.themeCards, combos, ctx: S.ctx, keyCount: 15 });
   }
 

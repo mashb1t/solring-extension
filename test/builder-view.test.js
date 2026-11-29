@@ -516,3 +516,13 @@ test('tutor "no limit" override: typed none / ∞ / no limit, stored as -1 (JSON
   const t = { count: 0, deckAfter: 1, landsAfter: 0, gcAfter: 0, tutorsAfter: 3, spentAfter: 0, cost: 0 };
   assert.doesNotMatch(previewSummary(t, rules, 0), /Tutors/);
 });
+
+test('ownedCombos: keeps combos whose missing pieces are all owned (DFC by front face)', async () => {
+  const { ownedCombos } = await import('../src/builder-view.js');
+  const a = { id: 'a', add: ['Thassa\'s Oracle'] };
+  const b = { id: 'b', add: ['Demonic Consultation', 'Tainted Pact'] };
+  const c = { id: 'c', add: ['Toralf, God of Fury // Toralf\'s Hammer'] };
+  const owned = new Set(["thassa's oracle", 'demonic consultation', 'toralf, god of fury']);
+  assert.deepEqual(ownedCombos([a, b, c], owned), { shown: [a, c], hidden: 1 });
+  assert.deepEqual(ownedCombos([a, b], null), { shown: [a, b], hidden: 0 });
+});

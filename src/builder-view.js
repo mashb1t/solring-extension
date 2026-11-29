@@ -316,6 +316,14 @@ export function ownedFilter(list, ownedOnly) {
   return { shown, hidden: (list || []).length - shown.length };
 }
 
+/** Owned-only: keep the combos whose missing pieces (`add`) are all in the collection (`owned`, a
+ *  Set of frontFace keys); no collection → unchanged. → { shown, hidden } */
+export function ownedCombos(combos, owned) {
+  if (!owned) return { shown: combos || [], hidden: 0 };
+  const shown = (combos || []).filter((c) => (c.add || []).every((n) => owned.has(frontFace(n))));
+  return { shown, hidden: (combos || []).length - shown.length };
+}
+
 // ---- manual-edit sync (deck edited in Moxfield itself / another tab) ----------------------------
 
 /**
