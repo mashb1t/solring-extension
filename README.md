@@ -174,6 +174,10 @@ which tests, packages the zip with the tag's version, and attaches it to a GitHu
 git tag v1.2.3 && git push origin v1.2.3   # builds solring-v1.2.3.zip, creates the release
 ```
 
+## Changelog
+
+- 1.2.1: Fixed: owners could not edit their decks after Moxfield's redesign (Edit menu).
+
 ## Licenses
 
 [AGPL v3](LICENSE)
