@@ -294,9 +294,17 @@ const deckPath = () => /^\/decks\/([\w-]+)(\/edit)?\/?$/.exec(location.pathname)
 const loggedOut = () => !!findByText('a', /^sign in$/i) || !!document.querySelector('a[href^="/account/signin"]');
 // Bound to a deck when `publicId` is given (the write path); any deck's link otherwise (canEdit).
 const bulkEditLink = (publicId = null) => findByText(publicId ? `a[href="/decks/${publicId}/edit"]` : 'a[href$="/edit"]', /^bulk\s*edit$/i);
-/** Can the current user edit the open deck? Moxfield shows the deck view's "Bulk Edit" link only
- *  to its logged-in owner (LIVE-VERIFY above). Synchronous: false until the subheader renders. */
-export const canEdit = () => !!bulkEditLink();
+// Moxfield's 2026-11-28 redesign: the owner's deck menu bar starts with an "Edit ▾" dropdown (Bulk Edit
+// lives inside it, so the link above isn't in the page until it opens). Non-owners have no Edit item.
+const editMenu = () => {
+  const play = document.querySelector('[data-testid="deck-menu-playtest"]');
+  const nav = play && play.closest('ul');
+  return nav ? findByText('a, button', /^edit$/i, nav) : null;
+};
+/** Can the current user edit the open deck? Moxfield shows the "Bulk Edit" link (old layout) / the "Edit"
+ *  menu (2026-11 layout) only to the deck's logged-in owner. Synchronous: false until the menu renders.
+ *  UI gating only: writes are decided by Moxfield's own Bulk Edit request (403 → not-editable). */
+export const canEdit = () => !loggedOut() && !!(bulkEditLink() || editMenu());
 const visibleModal = () => [...document.querySelectorAll('.modal.show[role="dialog"]')].pop() || null;
 const moreButton = () => document.getElementById('subheader-more') || findByText('a, button', /^more$/i);
 // Items only the deck's owner gets in the deck view's "More" menu (LIVE-VERIFY: a non-owner's menu
@@ -329,7 +337,7 @@ async function ownerMenuSignal() {
 // page without our anchors, or no recognisable deck view). Logged out short-circuits immediately;
 // once the deck subheader ("More") has rendered, the link would be there too, so no full wait.
 async function editAccess(publicId = null) {
-  const link = () => bulkEditLink(publicId);
+  const link = () => bulkEditLink(publicId) || editMenu();
   const seen = await waitFor(() => (link() && 'link') || (loggedOut() && 'out') || (moreButton() && 'nolink'));
   if (seen === 'link') return 'ok';
   if (seen === 'out' || loggedOut()) return NOT_EDITABLE;
@@ -390,8 +398,11 @@ function notifyDeckChanged(info) {
 export async function applyBulkEdit({ add = [], remove = [], publicId = null } = {}) {
   try {
     if (typeof publicId !== 'string' || !PUBLIC_ID_RE.test(publicId)) return NOT_EDITABLE;
+    // Page check only short-circuits a clear "no" (logged out / non-owner menu); an owner-looking page
+    // without our anchors (the UI moved) goes on: Moxfield's Bulk Edit GET is the authority (403 →
+    // not-editable, 401 → session), so a redesign can't lock owners out of writes again.
     const access = await editAccess(publicId);
-    if (access !== 'ok') return access;
+    if (access === NOT_EDITABLE) return access;
     const deck = await readDeckJson(publicId);
     if (!deck || deck.publicId !== publicId) return UI_CHANGED;
     // bulkEditRead waits briefly for the token relay; still none (null) → 'session', like a 401.

@@ -45,10 +45,10 @@ can edit):
   one or two cards away from), ② theme cards for the playstyle, ③ lands. Cards are hoverable and priced in your
   Moxfield price provider and currency.
 - **Rules** — Bracket (with its presets for Game Changers, mass land denial and tutors), Game Changer cap, tutor cap,
-  no land hate, no stax, power target, whole-deck budget, and **only cards I own** (reads your Moxfield collection;
-  combos then only show if you own every missing piece). Overrides are marked, and a reset restores the bracket preset.
+  no land hate, no stax, power target, whole-deck budget, and **only cards I own** (reads your Moxfield collection,
+  and combos then only show if you own every missing piece). Overrides are marked, and a reset restores the bracket preset.
 - **Auto-complete deck** — previews the cards it would add to reach 100 (key → theme → lands, then basics in your
-  colours) within your rules; you untick what you don't want and confirm. The land count can follow the
+  colours) within your rules. You untick what you don't want and confirm. The land count can follow the
   [TCGplayer land formula](https://www.tcgplayer.com/content/article/How-Many-Lands-Do-You-Need-in-Your-Deck-An-Updated-Analysis/cd1c1a24-d439-4a8e-b369-b936edb0b38a/)
   instead of a fixed 36.
 - **Over 100 cards** — EDHREC's suggested cuts, with a warning before you cut a piece of one of the deck's combos.
@@ -60,7 +60,7 @@ can edit):
 
 Next to Moxfield's own recommendation tabs, Solring adds a **Cuts** tab powered by EDHREC's recs tool — the cards
 worth cutting, which Moxfield's native view never surfaces. Each card shows its EDHREC score and a grey **−** button
-that removes one copy from the deck directly (Moxfield's own edit API); removing a piece of one of the deck's combos
+that removes one copy from the deck directly (Moxfield's own edit API). Removing a piece of one of the deck's combos
 asks first. By default only cuts with a score above 0 are shown. The ranking is switchable between **Deck-fit**
 (weakest for *this* build first, from CommanderSalt power + synergy) and **EDHREC popularity** (least-played first).
 Moxfield's native recommendations are annotated with their EDHREC score too, and the **Deck Preview** panel gains the
@@ -104,7 +104,7 @@ Commander meta context, surfaced on the **Commander tier** tile and the **Recomm
   popularity, and the builder's cuts for decks over 100.
 - **Builder suggestions** — playstyles (themes), theme and key cards for the Solring Builder.
 
-`json.edhrec.com` serves permissive CORS; the recs tool on `edhrec.com` doesn't, so it needs the `edhrec.com` host
+`json.edhrec.com` serves permissive CORS. The recs tool on `edhrec.com` doesn't, so it needs the `edhrec.com` host
 permission.
 
 ### Commander Spellbook (`backend.commanderspellbook.com`)
@@ -112,7 +112,7 @@ permission.
 Combo detection, surfaced under the **Wincons** tile:
 
 - **Combos in the deck** — each with its pieces, prerequisites, step-by-step line, and what it produces.
-- **"One card away"** — near-miss combos the deck would complete by adding a single card; the missing piece is marked,
+- **"One card away"** — near-miss combos the deck would complete by adding a single card. The missing piece is marked,
   hover-previewed, and links out to the card.
 - **Builder combos** — combo suggestions in the Solring Builder, a guard against completing combos above your bracket,
   and the warning before cutting a combo piece.
@@ -159,7 +159,7 @@ npm test   # node --test, pure-logic unit tests (extract, ratings, md5, …)
 
 Pure ES modules, no bundler. The metric extraction, rating ladder, MD5, deck-list
 engine, and Moxfield URL parsing are unit-tested with `node:test` against JSON
-fixtures in `fixtures/`; the DOM-rendering modules are validated in a real browser.
+fixtures in `fixtures/`. The DOM-rendering modules are validated in a real browser.
 
 ## Building & releasing
 
@@ -173,6 +173,10 @@ which tests, packages the zip with the tag's version, and attaches it to a GitHu
 ```sh
 git tag v1.2.3 && git push origin v1.2.3   # builds solring-v1.2.3.zip, creates the release
 ```
+
+## Changelog
+
+- 1.2.1: Fixed: owners could not edit their decks after Moxfield's redesign (Edit menu).
 
 ## Licenses
 
